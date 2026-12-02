@@ -361,8 +361,8 @@ export default function NetworkMap({ live, focus }: { live: any; focus?: string 
           </>
         ) : (
           <span className={adsbErr || adsb?.stale ? "text-amber-300" : "text-emerald-300"}>
-            {adsb ? `● ${adsb.airborne} airborne · ${adsb.enriched} identified${adsb.holding?.length ? ` · ${adsb.holding.length} holding near Delhi` : ""} · data ${Math.round(dt)}s old · OpenSky ADS-B${adsb.stale ? " (rate-limited, last known)" : ""}`
-              : adsbErr ? `Live feed unavailable: ${adsbErr}` : "Connecting to OpenSky…"}
+            {adsb ? `● ${adsb.airborne} airborne · ${adsb.enriched} identified${adsb.holding?.length ? ` · ${adsb.holding.length} holding near Delhi` : ""} · data ${Math.round(dt)}s old · ${adsb.source_short || "OpenSky ADS-B"}${adsb.stale ? " (rate-limited, last known)" : ""}`
+              : adsbErr ? `Live feed unavailable: ${adsbErr}` : "Connecting to live ADS-B feed…"}
           </span>
         )}
       </div>

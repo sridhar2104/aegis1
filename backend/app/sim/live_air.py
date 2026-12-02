@@ -154,7 +154,10 @@ def _enrich_async(flights: list[dict], budget: int = 24) -> None:
 def _decorate(f: dict) -> dict:
     ac = _aircraft.get(f["icao24"]) or {}
     rt = _routes.get(f["callsign"]) or {}
-    out = {**f, "type": ac.get("icao_type") or ac.get("type"), "type_full": ac.get("type"), "registration": ac.get("registration"),
+    feed_type, feed_reg = f.get("_type"), f.get("_reg")  # adsb.lol already knows type/registration
+    f = {k: v for k, v in f.items() if not k.startswith("_")}
+    out = {**f, "type": ac.get("icao_type") or ac.get("type") or feed_type, "type_full": ac.get("type"),
+           "registration": ac.get("registration") or feed_reg,
            "airline": rt.get("airline") or AIRLINES.get((f["callsign"] or "")[:3]), "flight": rt.get("flight"),
            "origin": rt.get("origin"), "destination": rt.get("destination"), "eta": None, "eta_min": None,
            "holding": _is_holding(f)}
@@ -167,10 +170,79 @@ def _decorate(f: dict) -> dict:
     return out
 
 
-# ---------------------------------------------------------------- positions (OpenSky)
+# ---------------------------------------------------------------- positions (OpenSky, fallback adsb.lol)
+# OpenSky often blocks or stalls anonymous requests from cloud hosts (Render, AWS, ...). adsb.lol is a free,
+# keyless community feed that works from the cloud; it only serves 250 nm circles, so India is tiled.
+SOURCE = os.getenv("LIVE_FLIGHTS_SOURCE", "auto").lower()  # auto | opensky | adsblol
+ADSBLOL_POINTS = [(28.6, 77.1), (19.1, 72.9), (13.0, 77.6), (22.6, 88.4), (17.4, 78.5), (26.1, 91.6), (23.0, 72.6), (9.9, 76.3)]
+SOURCES = {"opensky": "OpenSky Network (ADS-B) + adsbdb", "adsblol": "adsb.lol (ADS-B) + adsbdb"}
+SHORT = {"opensky": "OpenSky ADS-B", "adsblol": "adsb.lol ADS-B"}
+_points_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="adsblol")
+_opensky_down_until = 0.0  # after an OpenSky failure in auto mode, use adsb.lol for a while
+
+
+def _fetch_adsblol_point(p: tuple[float, float]) -> list[dict]:
+    d = _get_json(f"https://api.adsb.lol/v2/point/{p[0]}/{p[1]}/250", timeout=10) or {}
+    return d.get("ac") or []
+
+
+def _fetch_adsblol() -> dict:
+    seen: dict[str, dict] = {}
+    errors = 0
+    for res in _points_pool.map(lambda p: _safe(_fetch_adsblol_point, p), ADSBLOL_POINTS):
+        if res is None:
+            errors += 1
+            continue
+        for a in res:
+            lat, lon = a.get("lat"), a.get("lon")
+            if lat is None or lon is None or a.get("hex") in seen:
+                continue
+            alt = a.get("alt_baro")
+            on_ground = alt == "ground"
+            alt_ft = None if on_ground or alt is None else (a.get("alt_geom") or alt)
+            rate = a.get("baro_rate") if a.get("baro_rate") is not None else a.get("geom_rate")
+            seen[a["hex"]] = {
+                "icao24": a["hex"], "callsign": (a.get("flight") or "").strip(), "country": "", "lat": lat, "lon": lon,
+                "alt_ft": round(alt_ft) if isinstance(alt_ft, (int, float)) else None, "on_ground": on_ground,
+                "speed_kt": round(a["gs"]) if a.get("gs") is not None else None,
+                "heading": round(a.get("track") or a.get("true_heading") or 0),
+                "vrate_fpm": round(rate) if rate is not None else 0,
+                "squawk": a.get("squawk"), "last_contact": time.time() - (a.get("seen_pos") or 0),
+                "_type": a.get("t"), "_reg": a.get("r"),
+            }
+    if errors == len(ADSBLOL_POINTS):
+        raise RuntimeError("adsb.lol unreachable")
+    return {"time": time.time(), "flights": list(seen.values())}
+
+
+def _safe(fn, *args):
+    try:
+        return fn(*args)
+    except Exception as e:
+        log.debug("%s%s: %s", fn.__name__, args, e)
+        return None
+
+
+def _fetch_any() -> tuple[str, dict]:
+    """Return (source_key, data). In auto mode: OpenSky first, adsb.lol if it fails or was failing recently."""
+    global _opensky_down_until
+    if SOURCE == "adsblol" or (SOURCE == "auto" and time.time() < _opensky_down_until):
+        return "adsblol", _fetch_adsblol()
+    try:
+        return "opensky", _fetch_states()
+    except Exception as e:
+        if SOURCE == "opensky":
+            raise
+        log.warning("OpenSky failed (%s); switching to adsb.lol for 10 min", e)
+        _opensky_down_until = time.time() + 600
+        return "adsblol", _fetch_adsblol()
+
+
 def _fetch_states() -> dict:
     q = urllib.parse.urlencode(BBOX)
-    d = _get_json(f"https://opensky-network.org/api/states/all?{q}", headers=_opensky_headers(), timeout=20) or {}
+    d = _get_json(f"https://opensky-network.org/api/states/all?{q}", headers=_opensky_headers(), timeout=8)
+    if not d or "states" not in d:
+        raise RuntimeError("OpenSky returned no data")
     flights = []
     for s in d.get("states") or []:
         lon, lat = s[5], s[6]
@@ -188,27 +260,48 @@ def _fetch_states() -> dict:
     return {"time": d.get("time") or time.time(), "flights": flights}
 
 
+def _refresh() -> None:
+    """Runs in a background thread so a slow or blocked feed never stalls the API request."""
+    try:
+        src, data = _fetch_any()
+        with _lock:
+            _cache.update(data=data, ts=time.time(), error=None, source=src)
+            t_now = data["time"] or time.time()
+            for f in data["flights"]:
+                if not f["on_ground"]:
+                    _track.setdefault(f["icao24"], deque(maxlen=8)).append((t_now, f["heading"] or 0))
+    except Exception as e:  # rate-limited / offline: keep serving last good data
+        with _lock:
+            _cache["error"] = str(e) or e.__class__.__name__
+            _cache["ts"] = time.time() - TTL + 15  # retry in ~15 s, not on every request
+        log.warning("Live flights fetch failed: %s", e)
+    finally:
+        with _lock:
+            _cache["refreshing_since"] = 0.0
+        _first_done.set()
+
+
+_first_done = threading.Event()
+
+
 def get_live_flights(force: bool = False) -> dict:
     with _lock:
-        fresh = _cache["data"] is not None and time.time() - _cache["ts"] < TTL
-        if not fresh or force:
-            try:
-                _cache.update(data=_fetch_states(), ts=time.time(), error=None)
-                t_now = _cache["data"]["time"] or time.time()
-                for f in _cache["data"]["flights"]:
-                    if not f["on_ground"]:
-                        _track.setdefault(f["icao24"], deque(maxlen=8)).append((t_now, f["heading"] or 0))
-            except Exception as e:  # rate-limited / offline: keep serving last good data
-                _cache["error"] = str(e)
-                _cache["ts"] = time.time() - TTL + 15  # retry in ~15 s, not on every request
-                log.warning("OpenSky fetch failed: %s", e)
+        stale = time.time() - _cache["ts"] >= TTL or _cache["data"] is None and _cache["error"] is None
+        busy = time.time() - (_cache.get("refreshing_since") or 0) < 60  # a refresh stuck >60 s is abandoned
+        if (stale or force) and not busy:
+            _cache["refreshing_since"] = time.time()
+            threading.Thread(target=_refresh, daemon=True, name="live-flights").start()
+    if _cache["data"] is None:
+        _first_done.wait(timeout=15)  # first call: wait briefly for initial data instead of returning empty
+    with _lock:
         data = _cache["data"] or {"time": None, "flights": []}
+        src = _cache.get("source") or ("adsblol" if SOURCE == "adsblol" else "opensky")
     flights = data["flights"]
     # enrich airborne aircraft near the DEL hub first (that is where the demo storm sits)
     _enrich_async(sorted([f for f in flights if not f["on_ground"]], key=lambda f: _haversine_km(f["lat"], f["lon"], 28.56, 77.10)))
     out = [_decorate(f) for f in flights]
     return {
-        "source": "OpenSky Network (ADS-B) + adsbdb",
+        "source": SOURCES[src], "source_short": SHORT[src],
         "authenticated": bool(os.getenv("OPENSKY_CLIENT_ID")),
         "time": data["time"], "fetched_ago_s": round(time.time() - _cache["ts"]) if _cache["data"] else None,
         "stale": _cache["error"] is not None, "error": _cache["error"],
