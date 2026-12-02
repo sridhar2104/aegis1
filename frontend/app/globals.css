@@ -1,0 +1,171 @@
+@import "tailwindcss";
+
+/* AEGIS design tokens.
+   Colour follows the Airbus ECAM convention: each hue has exactly one meaning.
+   cyan = you can act on it · magenta = computed by AEGIS · amber = needs a decision
+   red = warning / closed · green = normal / done */
+@theme {
+  --color-ink: #0d1625;      /* page background */
+  --color-panel: #14213a;    /* surfaces */
+  --color-panel2: #18284a;   /* raised surface (active step, selected row) */
+  --color-line: #26375a;     /* rules and outlines */
+  --color-dim: #8fa2c0;      /* secondary text */
+  --color-fg: #e4ecf7;       /* primary text */
+  --color-fg2: #b8c6dc;      /* headings / supporting text */
+  --color-hover: #1a2a48;    /* hover fill */
+  --color-track: #2d4068;    /* bar tracks, chart grid */
+  --color-act: #46c8e0;      /* cyan: controller actions */
+  --color-ai: #d46fd0;       /* magenta: AEGIS computed */
+  --color-caution: #f0b340;  /* amber */
+  --color-warn: #ee5a5f;     /* red */
+  --color-ok: #48cc8a;       /* green */
+  /* readable text in each semantic colour (pastel on dark, deep on light) */
+  --color-actfg: #e0f8fc;
+  --color-aifg: #f6d4f4;
+  --color-okfg: #c8f2da;
+  --color-warnfg: #ffd9da;
+  --color-cautionfg: #f6d58a;
+  --font-sans: var(--nf-atkinson), "Atkinson Hyperlegible", ui-sans-serif, system-ui, "Segoe UI", "Noto Sans",
+    "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Bengali", sans-serif;
+  --font-display: var(--nf-b612), "B612", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--nf-b612), "B612", ui-monospace, monospace;
+}
+
+/* ---------- themes ----------
+   Same ECAM meanings in both themes; light uses deeper shades so every colour reads on white.
+   [data-theme="dark"] is also used on the map so it stays a night map in either theme. */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --color-ink: #0d1625; --color-panel: #14213a; --color-panel2: #18284a; --color-line: #26375a; --color-dim: #8fa2c0;
+  --color-fg: #e4ecf7; --color-fg2: #b8c6dc; --color-hover: #1a2a48; --color-track: #2d4068;
+  --color-act: #46c8e0; --color-ai: #d46fd0; --color-caution: #f0b340; --color-warn: #ee5a5f; --color-ok: #48cc8a;
+  --color-actfg: #e0f8fc; --color-aifg: #f6d4f4; --color-okfg: #c8f2da; --color-warnfg: #ffd9da; --color-cautionfg: #f6d58a;
+  --plan-a: #8ec5ff; --plan-b: #d9c49a; --plan-c: #7ed9b8;
+  /* tailwind shades used for text/tracks, restored inside a dark island */
+  --color-slate-200: #e2e8f0; --color-slate-300: #cbd5e1; --color-slate-800: #1e293b;
+  --color-rose-200: #fecdd3; --color-rose-300: #fda4af; --color-emerald-200: #a7f3d0; --color-emerald-300: #6ee7b7;
+  --color-amber-200: #fde68a; --color-amber-300: #fcd34d; --color-cyan-50: #ecfeff; --color-cyan-100: #cffafe;
+  --color-cyan-200: #a5f3fc; --color-cyan-300: #67e8f9; --color-violet-200: #ddd6fe; --color-violet-300: #c4b5fd;
+  --color-fuchsia-200: #f5d0fe; --color-yellow-200: #fef08a; --color-sky-200: #bae6fd; --color-sky-300: #7dd3fc;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --color-ink: #eef2f8; --color-panel: #ffffff; --color-panel2: #f2f6fc; --color-line: #d3dceb; --color-dim: #56667f;
+  --color-fg: #14213a; --color-fg2: #33435f; --color-hover: #e8eef7; --color-track: #dbe3ef;
+  --color-act: #0b7a91; --color-ai: #a1359a; --color-caution: #b26a00; --color-warn: #c8323a; --color-ok: #1d8a55;
+  --color-actfg: #075e70; --color-aifg: #84287e; --color-okfg: #126b40; --color-warnfg: #a3242b; --color-cautionfg: #8a5200;
+  --plan-a: #2f6fb5; --plan-b: #9a7a24; --plan-c: #1e8a6c;
+  --color-slate-200: #1e293b; --color-slate-300: #334155; --color-slate-800: #dbe3ef;
+  --color-rose-200: #9f1239; --color-rose-300: #be123c; --color-emerald-200: #065f46; --color-emerald-300: #047857;
+  --color-amber-200: #92400e; --color-amber-300: #b45309; --color-cyan-50: #083344; --color-cyan-100: #164e63;
+  --color-cyan-200: #155e75; --color-cyan-300: #0e7490; --color-violet-200: #5b21b6; --color-violet-300: #6d28d9;
+  --color-fuchsia-200: #86198f; --color-yellow-200: #854d0e; --color-sky-200: #075985; --color-sky-300: #0369a1;
+}
+
+/* ---------- map colours per theme ----------
+   SVG drawing colours are set as attributes; a stylesheet rule beats an attribute, so light mode
+   re-maps each one here (deeper, higher-contrast versions for a light grey basemap). */
+:root, [data-theme="dark"] { --map-halo: #020617; }
+[data-theme="light"] { --map-halo: #ffffff; }
+[data-theme="light"] .map-svg [stroke="#0f1a2c"] { stroke: #dfe5ee; }                         /* grid */
+[data-theme="light"] .map-svg [fill="#cbd5e1"] { fill: #1b2a44; }                             /* airport codes */
+[data-theme="light"] .map-svg [fill="#64748b"] { fill: #4f5f78; }                             /* city names, aircraft on ground */
+[data-theme="light"] .map-svg [fill="#0b1220"] { fill: #ffffff; }                             /* airport dot */
+[data-theme="light"] .map-svg [stroke="#64748b"] { stroke: #4f5f78; }
+[data-theme="light"] .map-svg [stroke="#22d3ee"] { stroke: #0b7a91; }                         /* hub ring */
+[data-theme="light"] .map-svg [fill="#1e1b4b"] { fill: #ede9fe; }                             /* rail station */
+[data-theme="light"] .map-svg [stroke="#a78bfa"] { stroke: #6d28d9; }
+[data-theme="light"] .map-svg [fill="#c4b5fd"] { fill: #6d28d9; }                             /* rail codes, trains */
+[data-theme="light"] .map-svg [stroke="#8b5cf6"] { stroke: #6d28d9; }                         /* rail lines */
+[data-theme="light"] .map-svg [stroke="#475569"] { stroke: #5b6b84; }                         /* on-time routes */
+[data-theme="light"] .map-svg [stroke="#fbbf24"], [data-theme="light"] .map-svg [stroke="#f59e0b"] { stroke: #c2740a; } /* delayed */
+[data-theme="light"] .map-svg [fill="#5eead4"] { fill: #0f766e; }                             /* aircraft */
+[data-theme="light"] .map-svg [fill="#fcd34d"] { fill: #c2740a; }                             /* delayed aircraft */
+[data-theme="light"] .map-svg [fill="#facc15"] { fill: #a16207; }                             /* selected aircraft */
+[data-theme="light"] .map-svg [fill="#fb7185"] { fill: #e11d48; }                             /* grounded / in storm */
+[data-theme="light"] .map-svg [fill="#fda4af"] { fill: #be123c; }                             /* closed / warning labels */
+[data-theme="light"] .map-svg [fill="#7dd3fc"] { fill: #0369a1; }                             /* flood label */
+[data-theme="light"] .map-svg [fill="#f1f5f9"] { fill: #0f172a; }                             /* flight tags */
+[data-theme="light"] .map-svg [fill="#fef08a"] { fill: #854d0e; }                             /* selected tag */
+[data-theme="light"] .map-svg [fill="#ddd6fe"] { fill: #5b21b6; }                             /* train tags */
+[data-theme="light"] .map-svg [fill="#f59e0b"], [data-theme="light"] .map-svg [stroke="#f59e0b"] { fill: #c2740a; }      /* holding aircraft */
+[data-theme="light"] .map-svg circle[stroke="#f59e0b"] { fill: none; stroke: #c2740a; }
+
+html, body { background: var(--color-ink); color: var(--color-fg); }
+.skip-link { position: absolute; left: 12px; top: -48px; z-index: 60; }
+.skip-link:focus { top: 12px; }
+body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; font-size: 15px; line-height: 1.45; transition: background-color .2s, color .2s; }
+
+/* surfaces: flat with a rule; light theme adds a soft lift */
+.panel { background: var(--color-panel); border: 1px solid var(--color-line); border-radius: 12px; }
+[data-theme="light"] .panel { box-shadow: 0 1px 2px rgba(20, 33, 58, .06); }
+.panel-raised { background: var(--color-panel2); border: 1px solid var(--color-line); border-radius: 16px; box-shadow: 0 18px 40px -24px rgba(0, 0, 0, .5); }
+/* section heading: sentence case, quiet, not tracked capitals */
+.panel-h { font-size: 13px; font-weight: 700; color: var(--color-fg2); letter-spacing: 0; }
+.num { font-family: var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.display { font-family: var(--font-display); }
+
+.chip { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 700; border: 1px solid transparent; white-space: nowrap; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 8px; padding: 7px 13px; font-size: 14px; font-weight: 700;
+  transition: background-color .15s, border-color .15s, color .15s; border: 1px solid var(--color-line); background: var(--color-hover); color: var(--color-fg); }
+.btn:hover { border-color: color-mix(in oklab, var(--color-act) 45%, var(--color-line)); background: color-mix(in oklab, var(--color-hover) 70%, var(--color-act) 8%); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+/* cyan: the controller's own actions (solid in both themes, white text) */
+.btn-primary { background: #0f5868; border-color: var(--color-act); color: #ffffff; }
+.btn-primary:hover { background: #137083; }
+/* green: confirm / approve */
+.btn-ok { background: #13573a; border-color: var(--color-ok); color: #ffffff; }
+.btn-ok:hover { background: #18704a; }
+/* red outline: destructive or "inject a failure" */
+.btn-danger { background: color-mix(in oklab, var(--color-warn) 10%, transparent); border-color: color-mix(in oklab, var(--color-warn) 55%, transparent); color: var(--color-warnfg); }
+.btn-danger:hover { background: color-mix(in oklab, var(--color-warn) 18%, transparent); }
+/* magenta: hand the job to AEGIS (assistant, vision, voice) */
+.btn-ai { background: color-mix(in oklab, var(--color-ai) 14%, transparent); border-color: color-mix(in oklab, var(--color-ai) 60%, transparent); color: var(--color-aifg); }
+.btn-ai:hover { background: color-mix(in oklab, var(--color-ai) 24%, transparent); }
+.btn-ghost { background: transparent; border-color: transparent; color: var(--color-dim); }
+.btn-ghost:hover { background: var(--color-hover); color: var(--color-fg); border-color: var(--color-line); }
+
+:focus-visible { outline: 2px solid var(--color-act); outline-offset: 2px; border-radius: 6px; }
+
+.scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: var(--color-track); border-radius: 6px; }
+
+@keyframes pulse-ring { 0% { transform: scale(.6); opacity: .9 } 100% { transform: scale(2.4); opacity: 0 } }
+.pulse-ring { transform-box: fill-box; transform-origin: center; animation: pulse-ring 2.2s ease-out infinite; }
+@keyframes storm { 0%,100% { opacity: .55 } 50% { opacity: .9 } }
+.storm { animation: storm 2.4s ease-in-out infinite; }
+@keyframes blink { 0%,100% { opacity: 1 } 50% { opacity: .15 } }
+.blink { animation: blink 0.9s linear infinite; }
+@keyframes dash { to { stroke-dashoffset: -40 } }
+.flow { stroke-dasharray: 6 6; animation: dash 1.4s linear infinite; }
+@keyframes wave-in { 0% { stroke-opacity: 0; stroke-width: 1 } 30% { stroke-opacity: 1; stroke-width: 4 } 100% { stroke-opacity: .85; stroke-width: 2 } }
+.wave { animation: wave-in 1.2s ease-out both; }
+@keyframes slide-in { from { transform: translateY(-6px); opacity: 0 } to { transform: none; opacity: 1 } }
+.slide-in { animation: slide-in .35s ease-out both; }
+/* the one attention moment: a step that waits for the controller breathes amber */
+@keyframes glow { 0%,100% { box-shadow: 0 0 0 0 rgba(240, 179, 64, 0) } 50% { box-shadow: 0 0 22px 1px rgba(240, 179, 64, .35) } }
+.glow { animation: glow 2.4s ease-in-out infinite; }
+
+@keyframes glow-band { 0%,100% { background-color: color-mix(in oklab, var(--color-caution) 8%, transparent) } 50% { background-color: color-mix(in oklab, var(--color-caution) 18%, transparent) } }
+.glow-band { animation: glow-band 2.4s ease-in-out infinite; }
+@keyframes blink-slow { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
+.blink-slow { animation: blink-slow 1.6s ease-in-out infinite; }
+
+/* keyboard key cap */
+.kbd { display: inline-block; min-width: 1.6em; text-align: center; padding: 1px 6px; border-radius: 5px; font-family: var(--font-display); font-size: 12px; font-weight: 700;
+  color: var(--color-fg); background: var(--color-panel2); border: 1px solid var(--color-line); border-bottom-width: 2px; }
+
+/* "do nothing" baseline swatch (matches the timeline's SVG hatch) */
+.hatch { background: repeating-linear-gradient(45deg, var(--color-track) 0 3px, var(--color-dim) 3px 4.5px); }
+
+/* skeleton placeholder while data connects */
+@keyframes shimmer { 0% { background-position: -200px 0 } 100% { background-position: calc(200px + 100%) 0 } }
+.skeleton { border-radius: 8px; background: linear-gradient(90deg, var(--color-track) 0, color-mix(in oklab, var(--color-track) 55%, var(--color-panel)) 80px, var(--color-track) 160px);
+  background-size: 200px 100%; background-repeat: no-repeat; background-color: var(--color-track); animation: shimmer 1.3s linear infinite; opacity: .6; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
+input[type=range] { accent-color: var(--color-act); }

@@ -1,0 +1,528 @@
+"""Deterministic operations engine — the 'math' the LLM is never trusted with.
+
+* propagate()        : delay propagation through aircraft rotations, station closures
+                       (slot-controlled reopening) and rail corridor blocks (hold / divert / manual working)
+* crew_check()       : flight-duty-period legality per crew set
+* resolve_crew()     : reserve call-out or cancellation when a crew goes illegal
+* classify()         : which bookings are delayed, misconnected or cancelled
+* rebook()           : capacity-constrained, priority-ordered re-accommodation
+                       (direct, 1-stop via hub, airport->rail multimodal, next-day fallback)
+* cost_and_kpis()    : ₹ cost model + passenger / ops / CO2 KPIs
+"""
+from __future__ import annotations
+
+import copy
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+
+from .data.seed import CO_LOCATED, HUBS, RAIL_TO_AIR, TURN, block_time
+
+MCT = 45                 # minimum connecting time at hubs (min)
+REBOOK_MCT = 60          # MCT used when building new 1-stop itineraries
+ARR_SPACING = 2.5        # min between arrivals after a station reopens (~24/hr)
+DEP_SPACING = 2.0        # min between departures after reopening
+CREW_POST = 30           # post-flight duty minutes
+AIR_TO_RAIL_TRANSFER = 75
+DAY_END = 24 * 60 + 90   # last acceptable same-day arrival (01:30 next day)
+INTERLINE_SEATS = 18     # partner-carrier seats purchasable per O&D for the evening
+
+COST = {
+    "meal": 450,                 # per pax delayed > 2h (DGCA CAR facilitation)
+    "hotel": 5500,               # per pax stranded overnight (hotel + transfers)
+    "rebook_handling": 250,      # per rebooked pax
+    "goodwill_cancel": 1500,     # per pax on a discretionary cancellation (weather is extraordinary)
+    "crew_cancel_comp": 7500,    # per pax — crew-legality cancellation is airline-caused (CAR compensation)
+    "reserve_callout": 18000,    # per reserve crew set
+    "flight_delay_min": 220,     # crew OT, parking, APU per flight-minute of delay
+    "flight_cancel_saving": -1100,  # per block-minute not flown (fuel, nav, landing fees)
+    "rail_transfer": 650,
+    "interline": 5200,           # partner-carrier seat purchase per pax        # rail ticket + airport->station transfer per pax
+    "train_divert": 25000,       # extra traction energy + path per diverted train
+    "train_manual": 4000,        # manual (paper line-clear) working per train
+    "train_relief_crew": 6000,
+    "rail_meal": 150,
+    "spare_aircraft": 350000,    # standby aircraft activation: positioning, standby crew, catering transfer
+    "pax_delay_min_soft": 6,     # soft cost / NPS impact per passenger-minute (reported separately)
+}
+CO2_T_PER_FLIGHT_MIN = 0.13      # A320-class ~2.5t fuel/h -> ~7.9t CO2/h
+CO2_T_PER_RAIL_PAX = 0.004
+
+
+@dataclass
+class Constraints:
+    closures: dict = field(default_factory=dict)          # station -> (start, end)
+    corridor_blocks: dict = field(default_factory=dict)   # "A|B" -> (start, end)
+    corridor_mode: str = "hold"                           # hold | divert | manual
+    divert_extra: int = 55
+    manual_extra: int = 20
+    manual_headway: int = 15
+    hold_headway: int = 8
+    cancelled: set = field(default_factory=set)
+    cancel_reason: dict = field(default_factory=dict)     # trip -> "discretionary" | "crew" | "multimodal" | "technical"
+    grounded: dict = field(default_factory=dict)          # aircraft reg -> (start, end): aircraft on ground (AOG)
+    reserve_from: dict = field(default_factory=dict)      # crew_set -> trip id where a reserve takes over
+    relief_crew: set = field(default_factory=set)         # train crew sets relieved
+
+    def clone(self) -> "Constraints":
+        return copy.deepcopy(self)
+
+
+def seg_key(a: str, b: str) -> str:
+    return "|".join(sorted((a, b)))
+
+
+# ----------------------------------------------------------------------------- propagation
+
+def propagate(world: dict, c: Constraints) -> dict:
+    trips = world["trips"]
+    est: dict[str, dict] = {}
+    arr_next: dict[str, float] = {}
+    dep_next: dict[str, float] = {}
+    seg_next: dict[str, float] = {}
+    for t in sorted(trips.values(), key=lambda x: (x["sched_dep"], x["id"])):
+        tid = t["id"]
+        if tid in c.cancelled:
+            est[tid] = {"dep": t["sched_dep"], "arr": t["sched_arr"], "delay": 0, "status": "cancelled"}
+            continue
+        if t["mode"] == "flight":
+            ready = t["sched_dep"]
+            prev = t.get("prev")
+            while prev and prev in c.cancelled:
+                prev = trips[prev].get("prev")
+            if prev and prev in est:
+                ready = max(ready, est[prev]["arr"] + TURN.get(t["vtype"], 40))
+            dep = ready
+            gnd = c.grounded.get(t["vehicle"])
+            if gnd and dep >= gnd[0] - 5 and dep < gnd[1]:
+                dep = gnd[1]  # aircraft on ground: this leg waits for the repair / replacement
+            o = t["origin"]
+            ocl = c.closures.get(o)
+            if ocl and dep >= ocl[0] and dep < max(ocl[1], dep_next.get(o, ocl[1])):
+                dep = max(dep, ocl[1], dep_next.get(o, ocl[1]))
+                dep_next[o] = dep + DEP_SPACING
+            arr = dep + t["block"]
+            d = t["dest"]
+            dcl = c.closures.get(d)
+            if dcl and arr >= dcl[0] and arr < max(dcl[1], arr_next.get(d, dcl[1])):
+                new_arr = max(arr, dcl[1], arr_next.get(d, dcl[1]))
+                arr_next[d] = new_arr + ARR_SPACING
+                dep = max(dep, new_arr - t["block"])  # ground-hold at origin (no airborne holding)
+                arr = new_arr
+            delay = max(0.0, arr - t["sched_arr"])
+            est[tid] = {"dep": dep, "arr": arr, "delay": delay,
+                        "dep_delay": max(0.0, dep - t["sched_dep"]),
+                        "status": "delayed" if delay >= 15 else "on_time"}
+        else:
+            delay = 0.0
+            dep_delay = 0.0
+            for i, (a, b, t_in, _t_out) in enumerate(t["segments"]):
+                key = seg_key(a, b)
+                blk = c.corridor_blocks.get(key)
+                if not blk:
+                    continue
+                s, e = blk
+                enter = t_in + delay
+                if c.corridor_mode == "hold":
+                    frontier = max(e, seg_next.get(key, e))
+                    if s <= enter < frontier:
+                        new_enter = frontier
+                        seg_next[key] = new_enter + c.hold_headway
+                        delay += new_enter - enter
+                elif c.corridor_mode == "divert":
+                    if s <= enter < e:
+                        delay += c.divert_extra
+                elif c.corridor_mode == "manual":
+                    if s <= enter < e:
+                        new_enter = max(enter, seg_next.get(key, s))
+                        seg_next[key] = new_enter + c.manual_headway
+                        delay += (new_enter - enter) + c.manual_extra
+                if i == 0:
+                    dep_delay = delay
+            est[tid] = {"dep": t["sched_dep"] + dep_delay, "arr": t["sched_arr"] + delay, "delay": delay,
+                        "dep_delay": dep_delay, "status": "delayed" if delay >= 15 else "on_time"}
+    return est
+
+
+# ----------------------------------------------------------------------------- crew
+
+def crew_check(world: dict, est: dict, c: Constraints) -> list[dict]:
+    trips = world["trips"]
+    breaches = []
+    for cs in world["crew_sets"].values():
+        legs = [lg for lg in cs["legs"] if lg not in c.cancelled]
+        if not legs:
+            continue
+        takeover = c.reserve_from.get(cs["id"])
+        limit = cs["duty_start"] + cs["fdp_limit"]
+        for lg in legs:
+            if takeover and lg == takeover:
+                break  # reserve crew (fresh duty) operates from here
+            if cs["kind"] == "train" and cs["id"] in c.relief_crew:
+                break
+            end = est[lg]["arr"] + CREW_POST
+            if end > limit:
+                breaches.append({"crew_set": cs["id"], "kind": cs["kind"], "trip": lg,
+                                 "vehicle": cs["vehicle"], "station": trips[lg]["origin"],
+                                 "over_by": round(end - limit), "limit_at": limit,
+                                 "members": len(cs["members"])})
+                break
+    return breaches
+
+
+def resolve_crew(world: dict, c: Constraints, reserves: dict, protect: set, max_iter: int = 5):
+    """Mutates c. Returns (est, actions, unresolved_breaches)."""
+    trips = world["trips"]
+    actions = []
+    unresolved = []
+    est = propagate(world, c)
+    for _ in range(max_iter):
+        breaches = crew_check(world, est, c)
+        if not breaches:
+            break
+        # protected trips get reserves first, then by time of breach
+        breaches.sort(key=lambda b: (b["trip"] not in protect, est[b["trip"]]["dep"]))
+        changed = False
+        for b in breaches:
+            cs = world["crew_sets"][b["crew_set"]]
+            if cs["kind"] == "train":
+                c.relief_crew.add(cs["id"])
+                actions.append({"type": "relief_crew", "trip": b["trip"], "crew_set": cs["id"],
+                                "detail": f"Relief loco crew for {b['trip']} (would exceed duty by {b['over_by']} min)"})
+                changed = True
+                continue
+            legs = [lg for lg in cs["legs"] if lg not in c.cancelled]
+            idx = legs.index(b["trip"])
+            options = [lg for lg in legs[: idx + 1] if trips[lg]["origin"] in reserves and reserves[trips[lg]["origin"]] > 0]
+            if options:
+                take = options[-1]
+                reserves[trips[take]["origin"]] -= 1
+                c.reserve_from[cs["id"]] = take
+                actions.append({"type": "crew_reserve", "trip": take, "crew_set": cs["id"],
+                                "station": trips[take]["origin"],
+                                "detail": f"Call reserve crew at {trips[take]['origin']} to operate {take} onward"})
+            else:
+                for lg in legs[idx:]:
+                    c.cancelled.add(lg)
+                    c.cancel_reason[lg] = "crew"
+                unresolved.append(b)
+                actions.append({"type": "cancel", "trip": b["trip"], "reason": "crew",
+                                "detail": f"Cancel {', '.join(legs[idx:])}: crew {cs['id']} illegal, no reserve at {b['station']}"})
+            changed = True
+        est = propagate(world, c)
+        if not changed:
+            break
+    return est, actions, unresolved
+
+
+# ----------------------------------------------------------------------------- classification
+
+def booking_index(world: dict) -> dict:
+    idx = defaultdict(list)
+    for b in world["bookings"].values():
+        for lg in b["legs"]:
+            idx[lg].append(b["id"])
+    return idx
+
+
+def classify(world: dict, est: dict, c: Constraints, locked: dict | None = None) -> dict:
+    """Return {'delayed': {bid: delay}, 'needs': {bid: (from_station, ready_time, reason)}, 'missed': [bid]}"""
+    trips = world["trips"]
+    locked = locked or {}
+    delayed, needs, missed = {}, {}, []
+    for b in world["bookings"].values():
+        if b["id"] in locked:
+            continue
+        legs = b["legs"]
+        broken_at = None
+        reason = None
+        for i, lg in enumerate(legs):
+            if lg in c.cancelled:
+                broken_at, reason = i, "cancelled"
+                break
+            if i > 0 and est[lg]["dep"] < est[legs[i - 1]]["arr"] + MCT:
+                broken_at, reason = i, "missed_connection"
+                break
+        if broken_at is None:
+            d = est[legs[-1]]["arr"] - trips[legs[-1]]["sched_arr"]
+            if d >= 15:
+                delayed[b["id"]] = d
+            continue
+        if broken_at == 0:
+            t0 = trips[legs[0]]
+            needs[b["id"]] = (t0["origin"], t0["sched_dep"] - 20, reason, 0)
+        else:
+            prev = legs[broken_at - 1]
+            needs[b["id"]] = (trips[prev]["dest"], est[prev]["arr"] + 20, reason, broken_at)
+            if reason == "missed_connection":
+                missed.append(b["id"])
+    return {"delayed": delayed, "needs": needs, "missed": missed}
+
+
+def priority_score(pax: dict, booking: dict) -> int:
+    s = 0
+    if "wheelchair" in pax["needs"] or "medical" in pax["needs"]:
+        s += 100
+    if "unaccompanied_minor" in pax["needs"]:
+        s += 120
+    s += {"platinum": 45, "gold": 30, "silver": 12}.get(pax["tier"], 0)
+    if booking.get("cls") == "J":
+        s += 25
+    if len(booking["legs"]) > 1:
+        s += 10
+    return s
+
+
+# ----------------------------------------------------------------------------- rebooking
+
+def _seat_map(world: dict, est: dict, c: Constraints, exclude: set, locked: dict) -> dict:
+    load = Counter()
+    for b in world["bookings"].values():
+        if b["id"] in exclude:
+            # keep the legs already flown before the break
+            continue
+        legs = locked.get(b["id"], b["legs"])
+        for lg in legs:
+            if lg not in c.cancelled:
+                load[lg] += 1
+    return {tid: t["capacity"] - load[tid] for tid, t in world["trips"].items() if tid not in c.cancelled}
+
+
+def _departures(world: dict, est: dict, c: Constraints) -> dict:
+    by_origin = defaultdict(list)
+    for tid, t in world["trips"].items():
+        if tid in c.cancelled:
+            continue
+        by_origin[t["origin"]].append(tid)
+        if t["mode"] == "train":
+            # intermediate boarding not modelled; endpoints only
+            pass
+    for k in by_origin:
+        by_origin[k].sort(key=lambda x: est[x]["dep"])
+    return by_origin
+
+
+def search_options(world, est, seats, by_origin, frm, dest, ready, allow_rail, exclude_trips=(), limit=4,
+                   at_airport=True):
+    trips = world["trips"]
+    found = []
+
+    def ok(tid, t_ready):
+        return tid not in exclude_trips and seats.get(tid, 0) > 0 and est[tid]["dep"] >= t_ready
+
+    # direct
+    for tid in by_origin.get(frm, []):
+        if trips[tid]["dest"] == dest and ok(tid, ready):
+            found.append({"legs": [tid], "dep": est[tid]["dep"], "arr": est[tid]["arr"], "mode": trips[tid]["mode"]})
+            if len(found) >= 2:
+                break
+    # one-stop via hub
+    for h in HUBS:
+        if h in (frm, dest):
+            continue
+        n = 0
+        for t1 in by_origin.get(frm, []):
+            if trips[t1]["dest"] != h or not ok(t1, ready) or trips[t1]["mode"] != "flight":
+                continue
+            n += 1
+            if n > 3:
+                break
+            for t2 in by_origin.get(h, []):
+                if trips[t2]["dest"] == dest and ok(t2, est[t1]["arr"] + REBOOK_MCT):
+                    found.append({"legs": [t1, t2], "dep": est[t1]["dep"], "arr": est[t2]["arr"] + 10, "mode": "flight"})
+                    break
+    # multimodal: airport -> co-located rail station
+    if allow_rail:
+        rf = CO_LOCATED.get(frm, frm if frm in RAIL_TO_AIR else None)
+        rd = CO_LOCATED.get(dest, dest if dest in RAIL_TO_AIR else None)
+        if rf and rd and rf != rd:
+            t_ready = ready + (AIR_TO_RAIL_TRANSFER if (frm in CO_LOCATED and at_airport) else 15)
+            for tid in by_origin.get(rf, []):
+                if trips[tid]["dest"] == rd and ok(tid, t_ready):
+                    found.append({"legs": [tid], "dep": est[tid]["dep"], "arr": est[tid]["arr"], "mode": "train"})
+                    break
+    found.sort(key=lambda o: (o["arr"], len(o["legs"])))
+    # dedupe by legs
+    out, seen = [], set()
+    for o in found:
+        k = tuple(o["legs"])
+        if k not in seen:
+            seen.add(k)
+            out.append(o)
+    return out[:limit]
+
+
+def rebook(world: dict, est: dict, c: Constraints, needs: dict, allow_rail: bool, now: float,
+           locked: dict | None = None) -> list[dict]:
+    trips, bookings, pax = world["trips"], world["bookings"], world["passengers"]
+    locked = locked or {}
+    seats = _seat_map(world, est, c, exclude=set(needs), locked=locked)
+    # passengers who already flew a leg before the break keep that seat
+    for bid, (frm, ready, reason, k) in needs.items():
+        for lg in bookings[bid]["legs"][:k]:
+            if lg in seats:
+                seats[lg] -= 1
+    by_origin = _departures(world, est, c)
+    partner = Counter({(a, b): INTERLINE_SEATS for a in HUBS for b in world["stations"]})
+    partner.update({(b, a): INTERLINE_SEATS for a in HUBS for b in world["stations"]})
+    closure_end = {st: e for st, (s_, e) in c.closures.items()}
+    order = sorted(needs.items(), key=lambda kv: (-priority_score(pax[bookings[kv[0]]["pax_id"]], bookings[kv[0]]), kv[1][1]))
+    out = []
+    for bid, (frm, ready, reason, k) in order:
+        b = bookings[bid]
+        # passengers not yet travelling are notified proactively: they can take an earlier
+        # departure (up to 2h earlier) or go straight to the rail station instead of the airport
+        at_airport = k > 0 or trips[b["legs"][0]]["sched_dep"] - now < 100
+        if k == 0:
+            ready = max(now + 40, trips[b["legs"][0]]["sched_dep"] - 120)
+        ready = max(ready, now + 30)
+        orig_arr = trips[b["legs"][-1]]["sched_arr"]
+        opts = search_options(world, est, seats, by_origin, frm, b["dest"], ready, allow_rail,
+                              exclude_trips=set(b["legs"]), limit=1, at_airport=at_airport)
+        both_air = world["stations"][frm]["kind"] == "airport" and world["stations"][b["dest"]]["kind"] == "airport"
+        if (not opts or opts[0]["arr"] > DAY_END) and both_air and partner[(frm, b["dest"])] > 0:
+            # interline: buy a seat on a partner carrier's evening service on the same O&D
+            partner[(frm, b["dest"])] -= 1
+            blk = block_time(frm, b["dest"])
+            dep = max(ready + 30, closure_end.get(frm, 0) + 45, closure_end.get(b["dest"], 0) + 30 - blk)
+            if dep + blk <= DAY_END:
+                h = sum(ord(ch) for ch in frm + b["dest"])
+                out.append({"booking": bid, "kind": "interline", "reason": reason, "from": frm, "legs": b["legs"][:k] + [f"PX{2000 + h % 900}"],
+                            "new_legs": [f"PX{2000 + h % 900}"], "new_dep": dep, "new_arr": dep + blk,
+                            "delay": max(0.0, dep + blk - orig_arr), "partner": True})
+                continue
+        if opts and opts[0]["arr"] <= DAY_END:
+            o = opts[0]
+            for lg in o["legs"]:
+                seats[lg] -= 1
+            kind = "rail" if o["mode"] == "train" else "same_day"
+            prefix = b["legs"][:k]
+            out.append({"booking": bid, "kind": kind, "reason": reason, "from": frm, "legs": prefix + o["legs"],
+                        "new_legs": o["legs"], "new_dep": o["dep"], "new_arr": o["arr"],
+                        "delay": max(0.0, o["arr"] - orig_arr)})
+        else:
+            # protected next-morning departure (synthetic recovery flight / first wave)
+            h = sum(ord(ch) for ch in frm + b["dest"])
+            dep = 24 * 60 + 6 * 60 + 30 + (h % 8) * 15   # first-wave recovery departures 06:30-08:15
+            both_air = world["stations"][frm]["kind"] == "airport" and world["stations"][b["dest"]]["kind"] == "airport"
+            arr = dep + (block_time(frm, b["dest"]) if both_air else 240)
+            out.append({"booking": bid, "kind": "next_day", "reason": reason, "from": frm, "legs": b["legs"][:k],
+                        "new_legs": [f"AX9{h % 90 + 10}"], "new_dep": dep, "new_arr": arr,
+                        "delay": max(0.0, arr - orig_arr)})
+    return out
+
+
+# ----------------------------------------------------------------------------- KPIs
+
+def cost_and_kpis(world: dict, est: dict, c: Constraints, cls: dict, assignments: list[dict],
+                  actions: list[dict]) -> tuple[dict, dict]:
+    trips, bookings, pax = world["trips"], world["bookings"], world["passengers"]
+    bidx = booking_index(world)
+    cost = defaultdict(float)
+
+    # flight / train ops
+    flight_delay_min = 0.0
+    cancelled_flights = [t for t in c.cancelled if trips[t]["mode"] == "flight"]
+    for tid, e in est.items():
+        t = trips[tid]
+        if e["status"] == "cancelled":
+            continue
+        if t["mode"] == "flight":
+            flight_delay_min += e["delay"]
+    cost["Flight delay ops (crew OT, parking)"] += flight_delay_min * COST["flight_delay_min"]
+    cost["Cancelled-flight ops saving"] += sum(trips[t]["block"] for t in cancelled_flights) * COST["flight_cancel_saving"]
+
+    reserve_sets = sum(1 for a in actions if a["type"] == "crew_reserve")
+    cost["Reserve crew call-out"] += reserve_sets * COST["reserve_callout"]
+    relief = sum(1 for a in actions if a["type"] == "relief_crew")
+    cost["Relief loco crew"] += relief * COST["train_relief_crew"]
+    cost["Train diversion"] += sum(1 for a in actions if a["type"] == "divert") * COST["train_divert"]
+    cost["Manual line-clear working"] += sum(1 for a in actions if a["type"] == "manual_working") * COST["train_manual"]
+    cost["Spare aircraft activation"] += sum(1 for a in actions if a["type"] == "spare_aircraft") * COST["spare_aircraft"]
+
+    # passengers
+    pax_delay = 0.0
+    meals = 0
+    for bid, d in cls["delayed"].items():
+        pax_delay += d
+        is_train = trips[bookings[bid]["legs"][-1]]["mode"] == "train"
+        if d > 120:
+            meals += 1
+            cost["Meals (delays > 2h)"] += COST["rail_meal"] if is_train else COST["meal"]
+    stranded = 0
+    interline = 0
+    rail_moves = 0
+    same_day = 0
+    for a in assignments:
+        pax_delay += a["delay"]
+        cost["Rebooking handling"] += COST["rebook_handling"]
+        if a["kind"] == "next_day":
+            stranded += 1
+            cost["Hotels & transfers (overnight)"] += COST["hotel"]
+        elif a["kind"] == "rail":
+            rail_moves += 1
+            same_day += 1
+            cost["Airport→rail transfers"] += COST["rail_transfer"]
+        elif a["kind"] == "interline":
+            same_day += 1
+            interline += 1
+            cost["Interline (partner carrier) seats"] += COST["interline"]
+        else:
+            same_day += 1
+            if a["delay"] > 120:
+                cost["Meals (delays > 2h)"] += COST["meal"]
+        # compensation on cancellations
+        first_cancel = next((lg for lg in bookings[a["booking"]]["legs"] if lg in c.cancelled), None)
+        if first_cancel:
+            r = c.cancel_reason.get(first_cancel, "discretionary")
+            # crew legality and technical (AOG) cancellations are airline caused → full compensation
+            airline_caused = r in ("crew", "technical")
+            label = {"crew": "Crew-caused cancellation compensation", "technical": "Technical (AOG) cancellation compensation"}
+            cost[label.get(r, "Goodwill (planned cancellations)")] += (
+                COST["crew_cancel_comp"] if airline_caused else COST["goodwill_cancel"])
+
+    affected_pax = len(cls["delayed"]) + len(assignments)
+    # priority protection
+    pri_total, pri_ok = 0, 0
+    a_by_b = {a["booking"]: a for a in assignments}
+    for bid in list(cls["delayed"].keys()) + list(a_by_b.keys()):
+        p = pax[bookings[bid]["pax_id"]]
+        if priority_score(p, bookings[bid]) >= 30:
+            pri_total += 1
+            a = a_by_b.get(bid)
+            d = a["delay"] if a else cls["delayed"][bid]
+            if (not a or a["kind"] != "next_day") and d <= 180:
+                pri_ok += 1
+
+    missed_total = len(cls["missed"])
+    missed_unprotected = sum(1 for bid in cls["missed"] if a_by_b.get(bid, {}).get("kind") == "next_day")
+
+    # CO2 delta vs schedule (flights not flown save, rail transfers add a little)
+    co2 = -sum(trips[t]["block"] for t in cancelled_flights) * CO2_T_PER_FLIGHT_MIN + rail_moves * CO2_T_PER_RAIL_PAX
+
+    flights_delayed = sum(1 for tid, e in est.items() if trips[tid]["mode"] == "flight" and e["status"] == "delayed")
+    trains_delayed = sum(1 for tid, e in est.items() if trips[tid]["mode"] == "train" and e["status"] == "delayed")
+    total_cost = sum(cost.values())
+    kpis = {
+        "direct_cost": round(total_cost),
+        "pax_affected": affected_pax,
+        "pax_delay_minutes": round(pax_delay),
+        "avg_delay_min": round(pax_delay / affected_pax, 1) if affected_pax else 0.0,
+        "soft_cost": round(pax_delay * COST["pax_delay_min_soft"]),
+        "flights_delayed": flights_delayed,
+        "trains_delayed": trains_delayed,
+        "cancellations": len(cancelled_flights),
+        "rebooked_same_day": same_day,
+        "rail_transfers": rail_moves,
+        "interline": interline,
+        "stranded_overnight": stranded,
+        "missed_connections": missed_total,
+        "missed_unprotected": missed_unprotected,
+        "crew_unresolved": sum(1 for a in actions if a["type"] == "cancel" and a.get("reason") == "crew"),
+        "reserves_used": reserve_sets,
+        "priority_total": pri_total,
+        "priority_protected_pct": round(100 * pri_ok / pri_total, 1) if pri_total else 100.0,
+        "co2_delta_t": round(co2, 1),
+        "meals": meals,
+        "reaccommodation_pct": round(100 * same_day / len(assignments), 1) if assignments else 100.0,
+    }
+    return kpis, {k: round(v) for k, v in cost.items() if abs(v) >= 1}
