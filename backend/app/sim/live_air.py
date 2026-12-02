@@ -174,10 +174,12 @@ def _decorate(f: dict) -> dict:
 # OpenSky often blocks or stalls anonymous requests from cloud hosts (Render, AWS, ...). adsb.lol is a free,
 # keyless community feed that works from the cloud; it only serves 250 nm circles, so India is tiled.
 SOURCE = os.getenv("LIVE_FLIGHTS_SOURCE", "auto").lower()  # auto | opensky | adsblol
-ADSBLOL_POINTS = [(28.6, 77.1), (19.1, 72.9), (13.0, 77.6), (22.6, 88.4), (17.4, 78.5), (26.1, 91.6), (23.0, 72.6), (9.9, 76.3)]
+# Most important first (the demo hub is Delhi). Fetched one at a time with a pause: cloud hosts share IPs, and
+# adsb.lol answers bursts from them with HTTP 429. If it rate-limits mid-round we keep what we already have.
+ADSBLOL_POINTS = [(28.6, 77.1), (19.1, 72.9), (22.6, 88.4), (13.0, 77.6)]
+ADSBLOL_GAP_S = 1.5
 SOURCES = {"opensky": "OpenSky Network (ADS-B) + adsbdb", "adsblol": "adsb.lol (ADS-B) + adsbdb"}
 SHORT = {"opensky": "OpenSky ADS-B", "adsblol": "adsb.lol ADS-B"}
-_points_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="adsblol")
 _opensky_down_until = 0.0  # after an OpenSky failure in auto mode, use adsb.lol for a while
 
 
@@ -188,11 +190,16 @@ def _fetch_adsblol_point(p: tuple[float, float]) -> list[dict]:
 
 def _fetch_adsblol() -> dict:
     seen: dict[str, dict] = {}
-    errors = 0
-    for res in _points_pool.map(lambda p: _safe(_fetch_adsblol_point, p), ADSBLOL_POINTS):
+    ok = 0
+    for i, p in enumerate(ADSBLOL_POINTS):
+        if i:
+            time.sleep(ADSBLOL_GAP_S)
+        res = _safe(_fetch_adsblol_point, p)
         if res is None:
-            errors += 1
+            if "429" in _last_point_error[0]:
+                break  # rate-limited: stop this round, keep what we have
             continue
+        ok += 1
         for a in res:
             lat, lon = a.get("lat"), a.get("lon")
             if lat is None or lon is None or a.get("hex") in seen:
@@ -210,7 +217,7 @@ def _fetch_adsblol() -> dict:
                 "squawk": a.get("squawk"), "last_contact": time.time() - (a.get("seen_pos") or 0),
                 "_type": a.get("t"), "_reg": a.get("r"),
             }
-    if errors == len(ADSBLOL_POINTS):
+    if not ok:
         raise RuntimeError(f"adsb.lol unreachable ({_last_point_error[0]})")
     return {"time": time.time(), "flights": list(seen.values())}
 
