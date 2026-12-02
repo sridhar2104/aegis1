@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { LogOut, ShieldCheck, UserRound } from "lucide-react";
 import { ROLE_HELP, type Role, useAuth } from "@/lib/auth";
 import ThemeToggle from "./ThemeToggle";
@@ -10,6 +10,7 @@ export function SignInScreen() {
   const [p, setP] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const pwRef = useRef<HTMLInputElement>(null);
 
   const submit = async (username: string, password: string) => {
     setBusy(true);
@@ -40,7 +41,7 @@ export function SignInScreen() {
           </label>
           <label className="block">
             <span className="text-[13px] font-bold text-fg2">Password</span>
-            <input value={p} onChange={(e) => setP(e.target.value)} type="password" name="password" autoComplete="current-password" required
+            <input ref={pwRef} value={p} onChange={(e) => setP(e.target.value)} type="password" name="password" autoComplete="current-password" required
               className="mt-1 w-full rounded-lg bg-ink border border-line px-3 py-2 text-[15px]" />
           </label>
           {err && <p role="alert" className="text-[13px] text-warnfg">{err}</p>}
@@ -49,10 +50,11 @@ export function SignInScreen() {
 
         {auth.demoUsers.length > 0 && (
           <div className="mt-6 border-t border-line pt-4">
-            <div className="panel-h mb-2">Demo accounts (password = username)</div>
+            <div className="panel-h mb-2">Demo accounts: pick one, then enter its password (same as the username)</div>
             <div className="space-y-1.5">
               {auth.demoUsers.map((d) => (
-                <button key={d.username} disabled={busy} onClick={() => submit(d.username, d.username)}
+                <button key={d.username} type="button" disabled={busy}
+                  onClick={() => { setU(d.username); setP(""); setErr(null); pwRef.current?.focus(); }}
                   className="w-full text-left rounded-lg border border-line px-3 py-2 hover:bg-hover transition-colors">
                   <div className="flex items-center gap-2 text-[14px]">
                     <RoleBadge role={d.role} />
