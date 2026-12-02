@@ -211,14 +211,18 @@ def _fetch_adsblol() -> dict:
                 "_type": a.get("t"), "_reg": a.get("r"),
             }
     if errors == len(ADSBLOL_POINTS):
-        raise RuntimeError("adsb.lol unreachable")
+        raise RuntimeError(f"adsb.lol unreachable ({_last_point_error[0]})")
     return {"time": time.time(), "flights": list(seen.values())}
+
+
+_last_point_error: list[str] = [""]
 
 
 def _safe(fn, *args):
     try:
         return fn(*args)
     except Exception as e:
+        _last_point_error[0] = f"{e.__class__.__name__}: {e}"
         log.debug("%s%s: %s", fn.__name__, args, e)
         return None
 
@@ -235,7 +239,10 @@ def _fetch_any() -> tuple[str, dict]:
             raise
         log.warning("OpenSky failed (%s); switching to adsb.lol for 10 min", e)
         _opensky_down_until = time.time() + 600
-        return "adsblol", _fetch_adsblol()
+        try:
+            return "adsblol", _fetch_adsblol()
+        except Exception as e2:
+            raise RuntimeError(f"OpenSky: {e.__class__.__name__}: {e} | {e2}") from e2
 
 
 def _fetch_states() -> dict:
