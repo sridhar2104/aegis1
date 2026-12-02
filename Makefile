@@ -29,3 +29,5 @@ cd "C:\Users\Sridhar D\Downloads\aegis\aegis\frontend"
 npm install
 npm run dev
 
+
+VERCEL SITE:https://aegis1-delta.vercel.app/
