@@ -7,6 +7,24 @@
 
 **Stack:** Next.js 15 · Tailwind CSS v4 · Python · FastAPI · LangGraph · Gemini API · PostgreSQL / SQLite · WebSockets
 
+## 🌐 Live demo
+
+| | Link |
+|---|---|
+| **Control Tower** (operations controller) | **https://aegis1-delta.vercel.app** |
+| Traveller self-service | https://aegis1-delta.vercel.app/passenger |
+| API docs (Swagger) | https://aegis-backend-qz9a.onrender.com/docs |
+
+Sign in with `controller` / `controller` (or `viewer` / `viewer` to look around, `supervisor` / `supervisor` to reset
+the day). See [Sign-in and roles](#sign-in-and-roles).
+
+> **First load can take ~50 s.** The backend runs on Render's free plan, which sleeps after 15 minutes without traffic.
+> Open the API docs link once to wake it before a demo. Data resets whenever the backend restarts.
+>
+> **"This site can't be reached" / `ERR_CONNECTION_RESET`?** Some Indian ISPs (notably Jio) block every `*.vercel.app`
+> site. The app is fine: try another network (mobile data from a different provider, office Wi-Fi) or Cloudflare's free
+> 1.1.1.1 / WARP app. See [section 4c](#4c-deployment-vercel--render).
+
 ---
 
 ## 1. What it does (mapped to the brief)
@@ -38,7 +56,7 @@ by `backend/tests/test_pipeline.py::test_weather_flow`.
 | Simulated asset-health event stream | `sim/feeds.py` → `asset_tick()` | **13 assets** (track circuits, signal, point machine, overhead line, ILS, runway friction, jet bridges, baggage system, ground power unit, aircraft engine) each emit a reading every 2 s. Injected faults make readings drift toward failure; the Sentinel detects it with thresholds + a z-score. |
 
 Extra feeds: a **flight/train status feed** (`status_tick()`, delays per departing flight / running train) and **live ADS-B**
-aircraft positions from OpenSky (`sim/live_air.py`).
+aircraft positions from OpenSky, with adsb.lol / adsb.fi as automatic fallbacks (`sim/live_air.py`, see section 4b).
 
 ## 2. Why the design is trustworthy
 
@@ -46,7 +64,9 @@ aircraft positions from OpenSky (`sim/live_air.py`).
    `engine.py`. Gemini classifies, ranks root causes, explains trade-offs and writes messages. Every Gemini output is
    **schema-validated and clamped** by rules (for example, the storm duration can't move outside 0.6–1.6× the rules estimate).
 2. **Every agent has a deterministic fallback.** No API key, a timeout or invalid JSON still gives a correct, complete
-   demo. The UI marks each step `✦ gemini` or `rules`.
+   demo. The UI marks each step `✦ gemini` or `rules`. When Gemini answers *503 high demand*, *504* or *429*, the
+   call moves to the next model (`GENERATION_LLM_MODELS`, then `LLM_FALLBACK_MODELS`) until `LLM_TIMEOUT` runs out,
+   and only then uses the rules.
 3. **Glass-box:** a live agent reasoning trace, cost breakdowns, confidence components, the cases behind the
    historical-similarity score, and an immutable audit log (`human:*` vs `agent:*`, including AI-override flags).
 4. **Humans stay in charge:** nothing irreversible runs without approval. A low-severity, high-confidence auto-approve
@@ -225,8 +245,8 @@ docker compose up --build             # UI :3000 · API :8000 · Postgres :5432
 cd aegis\backend
 .\.venv\Scripts\python -m pytest -q tests      # macOS/Linux: python -m pytest -q tests
 ```
-9 tests run the full workflows (thunderstorm, rail signal failure, runway flood, engine fault, flight and train status
-feeds, no false alarms on a calm network) in about 10 s and don't need an API key.
+15 tests run the full workflows (thunderstorm, rail signal failure, runway flood, engine fault, flight and train status
+feeds, no false alarms on a calm network) plus sign-in and roles, in about 15 s, and don't need an API key.
 
 ### Troubleshooting
 * **The UI shows no data or "disconnected"**: the backend isn't running, or isn't on port 8000. If you changed the port, put
@@ -243,6 +263,8 @@ feeds, no false alarms on a calm network) in about 10 s and don't need an API ke
   (`C:\Program Files\PostgreSQL\<ver>\bin`, or set `PG_BIN`). Without PostgreSQL installed, use `DATABASE_URL=sqlite:///./aegis.db`.
   Both `postgresql://` and `postgresql+psycopg2://` URLs work.
 * **Voice doesn't work**: use Chrome or Edge and allow microphone access. Firefox has no Web Speech recognition.
+* **Crowd camera says "Simulated estimate — Gemini is busy"**: every Gemini model answered *high demand* within
+  `LLM_TIMEOUT`. Try again a minute later. If it says "set GEMINI_API_KEY", the key really is missing.
 
 ## 4b. Live map: simulation vs real air traffic
 
@@ -251,7 +273,7 @@ The **Live network** panel has two modes (toggle in its top-left corner):
 | Mode | What you see | Data |
 |---|---|---|
 | **Simulation (digital twin)** | The 83 mock flights and 22 trains AEGIS plans against. Click an aircraft for flight number, aircraft type (A320/A321/ATR72), registration, scheduled vs estimated times, delay, altitude, speed | Mock schedule (this is what the agents re-plan) |
-| **● Live ADS-B** | **Every real aircraft over India right now**, as flight-tracker icons with labels like `AIC829 A321 / ^32,000 450kt / DEL TRV 02:09`. Click one for airline, route, type, registration, altitude, speed, heading, vertical rate, squawk and ETA. During a storm, real aircraft inside the 80 km storm cell turn red and are counted | [OpenSky Network](https://opensky-network.org) positions + [adsbdb](https://www.adsbdb.com) type/route lookup. No key needed |
+| **● Live ADS-B** | **Every real aircraft over India right now**, as flight-tracker icons with labels like `AIC829 A321 / ^32,000 450kt / DEL TRV 02:09`. Click one for airline, route, type, registration, altitude, speed, heading, vertical rate, squawk and ETA. During a storm, real aircraft inside the 80 km storm cell turn red and are counted | [OpenSky Network](https://opensky-network.org) positions, falling back to [adsb.lol](https://adsb.lol) / [adsb.fi](https://adsb.fi), + [adsbdb](https://www.adsbdb.com) type/route lookup. No key needed |
 
 * Views: **India**, **North corridor**, **Delhi airspace**. **🏷 Labels** shows tags on every aircraft, **🗺 Map** toggles the dark basemap (Esri, no key).
 * Positions refresh every 15 s and are dead-reckoned (speed × heading) in between, so aircraft move smoothly.
@@ -260,7 +282,34 @@ The **Live network** panel has two modes (toggle in its top-left corner):
 * Free OpenSky quota (anonymous) is about 75 minutes of live map per day. If it runs out, the map keeps the last known
   positions and says "rate-limited". For more, create a free OpenSky API client and put `OPENSKY_CLIENT_ID` /
   `OPENSKY_CLIENT_SECRET` in `backend/.env`.
-* API: `GET /api/live-flights` returns the same data as JSON, including `storm_cells` (real aircraft inside each active storm).
+* **On a cloud host** (Render, AWS …) OpenSky blocks or stalls anonymous requests. AEGIS then switches to the free
+  community feeds **adsb.lol**, then **adsb.fi** (fetched area by area: Delhi, Mumbai, Kolkata, Bengaluru), retries
+  OpenSky every 10 minutes, and the map footer says *Community ADS-B*. Fetching runs in the background, so a slow feed
+  never stalls the API. Set `LIVE_FLIGHTS_SOURCE=adsblol` to skip OpenSky entirely, or `opensky` to use only OpenSky.
+* API: `GET /api/live-flights` returns the same data as JSON, including `storm_cells` (real aircraft inside each active
+  storm), `source` and, if the feeds fail, the underlying `error`.
+
+## 4c. Deployment (Vercel + Render)
+
+The hosted demo is two services, both deployed straight from this GitHub repo. Every `git push` to `main` redeploys both.
+
+| Part | Host | Settings |
+|---|---|---|
+| **Frontend** (`frontend/`) | **Vercel**: https://aegis1-delta.vercel.app | Root directory `frontend`, framework Next.js. Env: `NEXT_PUBLIC_API_URL=https://aegis-backend-qz9a.onrender.com` (no trailing `/`; it is baked in at build time, so redeploy after changing it) |
+| **Backend** (`backend/`) | **Render**: https://aegis-backend-qz9a.onrender.com | Blueprint in [`render.yaml`](render.yaml): Python, `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, free plan, `AUTH_SECRET` generated |
+
+**Why the backend isn't on Vercel:** it holds a WebSocket (`/ws`), runs background loops (feed tick, live weather) and
+keeps state in memory and SQLite. Vercel runs short-lived serverless functions, so the backend needs a long-running
+host like Render, Railway or Fly.io.
+
+**Backend environment on Render** (Render → aegis-backend → Environment → *Add from .env*): paste `backend/.env`, but
+* **leave out `DATABASE_URL`** if it points at `localhost`: Render can't reach a database on your laptop. Without it the
+  backend uses SQLite, which is reset on each restart on the free plan. For lasting data use a cloud Postgres (Neon,
+  Render Postgres, Supabase) and set `DATABASE_URL` to it.
+* set `PORTAL_BASE_URL=https://aegis1-delta.vercel.app` so links in traveller messages open the hosted portal.
+* `CORS_ORIGINS=*` is safe: sign-in uses a bearer token, not cookies.
+
+**Before a public demo:** set your own `AEGIS_USERS` on Render, since the demo passwords above are public.
 
 ## 5. Four-minute demo script
 
@@ -284,7 +333,8 @@ The **Live network** panel has two modes (toggle in its top-left corner):
     Cancel & Rebook**. Mark either work order repaired to see the automatic re-plan.
 
 Tip: set the clock to `2×` or `4×` with the selector in the header to fast-forward. Gemini answers are cached, so run each
-scenario once before a live demo; if Gemini is slow the app waits up to `LLM_TIMEOUT` seconds before using its rules.
+scenario once before a live demo; if Gemini is slow or overloaded the app tries other models for up to `LLM_TIMEOUT`
+seconds before using its rules. On the hosted demo, wake the backend a minute before you start (see [Live demo](#-live-demo)).
 
 ## 6. API (selected)
 
