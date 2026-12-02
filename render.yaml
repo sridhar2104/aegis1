@@ -1,0 +1,25 @@
+# Render Blueprint for the AEGIS backend (FastAPI + WebSocket).
+# Render dashboard → New → Blueprint → pick this repo.
+# The frontend is deployed separately on Vercel (root directory: frontend).
+services:
+  - type: web
+    name: aegis-backend
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /docs
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: PORTAL_BASE_URL
+        sync: false          # set to your Vercel URL, e.g. https://aegis.vercel.app
+      - key: GEMINI_API_KEY
+        sync: false          # optional; agents fall back to rules without it
+      - key: LIVE_WEATHER
+        value: "1"
