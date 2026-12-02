@@ -170,34 +170,47 @@ def _decorate(f: dict) -> dict:
     return out
 
 
-# ---------------------------------------------------------------- positions (OpenSky, fallback adsb.lol)
-# OpenSky often blocks or stalls anonymous requests from cloud hosts (Render, AWS, ...). adsb.lol is a free,
-# keyless community feed that works from the cloud; it only serves 250 nm circles, so India is tiled.
-SOURCE = os.getenv("LIVE_FLIGHTS_SOURCE", "auto").lower()  # auto | opensky | adsblol
-# Most important first (the demo hub is Delhi). Fetched one at a time with a pause: cloud hosts share IPs, and
-# adsb.lol answers bursts from them with HTTP 429. If it rate-limits mid-round we keep what we already have.
-ADSBLOL_POINTS = [(28.6, 77.1), (19.1, 72.9), (22.6, 88.4), (13.0, 77.6)]
-ADSBLOL_GAP_S = 1.5
-SOURCES = {"opensky": "OpenSky Network (ADS-B) + adsbdb", "adsblol": "adsb.lol (ADS-B) + adsbdb"}
-SHORT = {"opensky": "OpenSky ADS-B", "adsblol": "adsb.lol ADS-B"}
-_opensky_down_until = 0.0  # after an OpenSky failure in auto mode, use adsb.lol for a while
+# ---------------------------------------------------------------- positions (OpenSky, fallback community feeds)
+# OpenSky blocks or stalls anonymous requests from cloud hosts (Render, AWS, ...). adsb.lol and adsb.fi are free,
+# keyless community feeds (same readsb JSON) that work from the cloud; each serves 250 nm circles, so India is tiled.
+# Cloud hosts share IPs, so either may answer HTTP 429: each circle tries adsb.lol, then adsb.fi, and a provider
+# that rate-limits is skipped for the rest of the round. Whatever arrives is kept.
+SOURCE = os.getenv("LIVE_FLIGHTS_SOURCE", "auto").lower()  # auto | opensky | adsblol (= community feeds)
+ADSBLOL_POINTS = [(28.6, 77.1), (19.1, 72.9), (22.6, 88.4), (13.0, 77.6)]  # Delhi (demo hub) first
+ADSBLOL_GAP_S = 1.5  # adsb.fi allows ~1 request/s
+PROVIDERS = [
+    ("adsb.lol", lambda p: f"https://api.adsb.lol/v2/point/{p[0]}/{p[1]}/250", "ac"),
+    ("adsb.fi", lambda p: f"https://opendata.adsb.fi/api/v2/lat/{p[0]}/lon/{p[1]}/dist/250", "aircraft"),
+]
+SOURCES = {"opensky": "OpenSky Network (ADS-B) + adsbdb", "adsblol": "adsb.lol / adsb.fi (ADS-B) + adsbdb"}
+SHORT = {"opensky": "OpenSky ADS-B", "adsblol": "Community ADS-B"}
+_opensky_down_until = 0.0  # after an OpenSky failure in auto mode, use the community feeds for a while
 
 
-def _fetch_adsblol_point(p: tuple[float, float]) -> list[dict]:
-    d = _get_json(f"https://api.adsb.lol/v2/point/{p[0]}/{p[1]}/250", timeout=10) or {}
-    return d.get("ac") or []
+def _fetch_point(url: str, key: str) -> list[dict]:
+    d = _get_json(url, timeout=10) or {}
+    return d.get(key) or []
 
 
 def _fetch_adsblol() -> dict:
     seen: dict[str, dict] = {}
-    ok = 0
+    ok, limited, errors = 0, set(), []
     for i, p in enumerate(ADSBLOL_POINTS):
         if i:
             time.sleep(ADSBLOL_GAP_S)
-        res = _safe(_fetch_adsblol_point, p)
-        if res is None:
+        res = None
+        for name, url, key in PROVIDERS:
+            if name in limited:
+                continue
+            res = _safe(_fetch_point, url(p), key)
+            if res is not None:
+                break
+            errors.append(f"{name}: {_last_point_error[0]}")
             if "429" in _last_point_error[0]:
-                break  # rate-limited: stop this round, keep what we have
+                limited.add(name)
+        if res is None:
+            if len(limited) == len(PROVIDERS):
+                break  # every provider is rate-limiting us: stop this round, keep what we have
             continue
         ok += 1
         for a in res:
@@ -218,7 +231,7 @@ def _fetch_adsblol() -> dict:
                 "_type": a.get("t"), "_reg": a.get("r"),
             }
     if not ok:
-        raise RuntimeError(f"adsb.lol unreachable ({_last_point_error[0]})")
+        raise RuntimeError("community ADS-B feeds unreachable (" + "; ".join(dict.fromkeys(errors)) + ")")
     return {"time": time.time(), "flights": list(seen.values())}
 
 
@@ -309,7 +322,7 @@ def get_live_flights(force: bool = False) -> dict:
         _first_done.wait(timeout=15)  # first call: wait briefly for initial data instead of returning empty
     with _lock:
         data = _cache["data"] or {"time": None, "flights": []}
-        src = _cache.get("source") or ("adsblol" if SOURCE == "adsblol" else "opensky")
+        src = _cache.get("source") or ("adsblol" if SOURCE == "adsblol" or time.time() < _opensky_down_until else "opensky")
     flights = data["flights"]
     # enrich airborne aircraft near the DEL hub first (that is where the demo storm sits)
     _enrich_async(sorted([f for f in flights if not f["on_ground"]], key=lambda f: _haversine_km(f["lat"], f["lon"], 28.56, 77.10)))
