@@ -99,7 +99,8 @@ def analyze(image_b64: str, mime: str, zone: str) -> tuple[dict, str]:
         return {"people_count": int(20 + dens * 140), "density": dens, "queue_length_m": round(dens * 40, 1),
                 "recommendation": "Open 2 additional counters and push self-service rebooking links to queued passengers"
                 if dens > 0.7 else "Monitor; density within normal range",
-                "note": "Simulated estimate — set GEMINI_API_KEY for Gemini Vision"}
+                "note": "Simulated estimate — Gemini is busy right now, try again in a minute" if llm.enabled
+                else "Simulated estimate — set GEMINI_API_KEY for Gemini Vision"}
 
     data, src = llm.vision_json(raw, mime or "image/jpeg", prompt, fb)
     data["zone"] = zone

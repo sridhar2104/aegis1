@@ -41,6 +41,12 @@ class Settings:
         if len(generation_llm_models) > 1
         else model_fast
     )
+    # tried in order after the configured models when Gemini answers 503 "high demand" / 504 / 429
+    llm_fallback_models: list[str] = [
+        m.strip() for m in os.getenv(
+            "LLM_FALLBACK_MODELS", "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.5-flash,gemini-3.7-flash"
+        ).split(",") if m.strip()
+    ]
     llm_timeout: float = float(os.getenv("LLM_TIMEOUT", "25"))
     llm_cache: bool = _bool("LLM_CACHE", "1")
 

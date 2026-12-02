@@ -21,6 +21,18 @@ log = logging.getLogger("aegis.llm")
 _pool = cf.ThreadPoolExecutor(max_workers=4, thread_name_prefix="gemini")
 
 
+def _retryable(e: Exception) -> bool:
+    """Overload, rate limit, timeout or a retired model: worth trying again / another model.
+    Bad request or bad key (400/401/403): not."""
+    if isinstance(e, (TimeoutError, cf.TimeoutError)):
+        return True
+    code = getattr(e, "code", None)
+    if isinstance(code, int):
+        return code in (404, 408, 429) or code >= 500
+    text = str(e)
+    return any(s in text for s in ("UNAVAILABLE", "DEADLINE", "RESOURCE_EXHAUSTED", "NOT_FOUND", "timed out", "Timeout"))
+
+
 class LLM:
     def __init__(self) -> None:
         self.client = None
@@ -75,16 +87,36 @@ class LLM:
             pass
 
     # ------------------------------------------------------------------ calls
-    def _generate(self, model: str, contents: Any, json_mode: bool, temperature: float) -> str:
-        cfg: dict[str, Any] = {"temperature": temperature}
+    def _generate(self, model: str, contents: Any, json_mode: bool, temperature: float, timeout_s: float) -> str:
+        cfg: dict[str, Any] = {"temperature": temperature, "http_options": {"timeout": int(timeout_s * 1000)}}
         if json_mode:
             cfg["response_mime_type"] = "application/json"
         resp = self.client.models.generate_content(model=model, contents=contents, config=cfg)
         return resp.text or ""
 
     def _run(self, model: str, contents: Any, json_mode: bool, temperature: float) -> str:
-        fut = _pool.submit(self._generate, model, contents, json_mode, temperature)
-        return fut.result(timeout=settings.llm_timeout)
+        """Call Gemini, riding out overload. Google often answers 503 "high demand" / 504 / 429 for a model for a
+        while; instead of giving up on the first error, try the next model in the chain (then the first again)
+        until LLM_TIMEOUT runs out. Errors that another try cannot fix (bad request, bad key) raise at once."""
+        chain = list(dict.fromkeys([model, *settings.generation_llm_models, *settings.llm_fallback_models]))
+        deadline = time.time() + settings.llm_timeout
+        last: Exception | None = None
+        for attempt in range(len(chain) * 2):
+            m = chain[attempt % len(chain)]
+            left = deadline - time.time()
+            if left < 10:  # Gemini rejects request deadlines under 10 s
+                break
+            per_try = min(left, 12.0)
+            try:
+                fut = _pool.submit(self._generate, m, contents, json_mode, temperature, per_try)
+                return fut.result(timeout=per_try + 1)
+            except Exception as e:
+                last = e
+                if not _retryable(e):
+                    raise
+                log.info("Gemini %s unavailable (%s); trying next model", m, str(e)[:120])
+                time.sleep(min(0.4 * (attempt + 1), 2.0, max(0.0, deadline - time.time() - 2)))
+        raise last or TimeoutError("Gemini: no model answered within LLM_TIMEOUT")
 
     @staticmethod
     def _parse_json(text: str) -> Any:
