@@ -214,7 +214,8 @@ def assistant(twin, pnr: str, text: str, lang: str | None = None) -> dict:
     prompt = (
         "You are a multilingual airline & rail disruption assistant at a kiosk/phone line. Reply in the passenger's language "
         f"(ISO '{lang}', native script), max 45 words, warm and precise. Use ONLY these facts.\n"
-        f"Passenger: {v['passenger']['name']} tier {v['passenger']['tier']}. Current itinerary: {itin}. State: {v['state']}. "
+        f"Passenger: {v['passenger']['name']} tier {v['passenger']['tier']}. "
+        f"Special needs: {', '.join(v['passenger']['needs']).replace('_', ' ') or 'none'}. Current itinerary: {itin}. State: {v['state']}. "
         f"Max delay {delay} min. Hotel covered: {v['state'] == 'next_day'}. Meal voucher if delay>120.\n"
         f"Options: {json.dumps([{'index': o['index'], 'label': o['label'], 'dep': o['dep_hhmm'], 'arr': o['arr_hhmm']} for o in opts], ensure_ascii=False)}\n"
         f"Passenger said: \"{text}\"\n"

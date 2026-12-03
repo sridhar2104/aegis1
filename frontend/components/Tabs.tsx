@@ -1,14 +1,15 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { API, api, post } from "@/lib/api";
-import { LANG, hhmm, inr, n } from "@/lib/format";
-import { Camera, Download, Image as ImageIcon, Megaphone, Send, Smartphone, Timer, Video } from "lucide-react";
+import { LANG, hhmm, inr, n, isPet, needLabel } from "@/lib/format";
+import { Camera, Download, Image as ImageIcon, Megaphone, PawPrint, Send, Smartphone, Timer, Video } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { ModeIcon } from "./icons";
 
 /* ------------------------------------------------------------------ Impact */
 export function ImpactPanel({ live, did }: { live: any; did: string | null }) {
   const im = did ? live.impacts[did] : null;
+  const [petsOnly, setPetsOnly] = useState(false);
   if (!im) return <div className="text-sm text-dim p-6 text-center">The Impact agent will map the cascade once a disruption is detected.</div>;
   const tiles = [
     ["Flights affected", im.flights_affected], ["Trains affected", im.trains_affected], ["Passengers", n(im.pax_affected)],
@@ -67,14 +68,20 @@ export function ImpactPanel({ live, did }: { live: any; did: string | null }) {
             ) : <div className="px-3 pb-3 text-[12px] text-dim">No crew legality issues.</div>}
           </div>
           <div className="rounded-xl border border-line overflow-hidden">
-            <div className="panel-h px-3 pt-3 pb-2">Priority passengers ({im.priority_count})</div>
+            <div className="flex items-center justify-between px-3 pt-3 pb-2">
+              <div className="panel-h">Priority passengers ({im.priority_count})</div>
+              <button type="button" aria-pressed={petsOnly} onClick={() => setPetsOnly(!petsOnly)}
+                className={`chip border ${petsOnly ? "border-act/60 text-actfg bg-act/10" : "border-line text-dim"}`}>
+                <PawPrint size={12} aria-hidden="true" /> With pets ({im.pet_count ?? 0})
+              </button>
+            </div>
             <div className="max-h-48 overflow-auto scroll-thin">
               <table className="w-full text-[12px]">
                 <tbody>
-                  {(im.priority_pax || []).slice(0, 25).map((p: any) => (
+                  {(im.priority_pax || []).filter((p: any) => !petsOnly || p.needs?.some(isPet)).map((p: any) => (
                     <tr key={p.pax_id} className="border-t border-line/60">
                       <td className="px-3 py-1"><div>{p.name}</div><div className="text-dim num">{p.pnr}</div></td>
-                      <td className="px-3">{p.needs?.length ? <span className="chip border border-act/40 text-actfg">{p.needs.join(", ").replace("_", " ")}</span> : null} {p.tier !== "none" && <span className="chip border border-caution/40 text-cautionfg">{p.tier}</span>}</td>
+                      <td className="px-3">{p.needs?.length ? <span className="chip border border-act/40 text-actfg">{p.needs.map(needLabel).join(", ")}</span> : null} {p.tier !== "none" && <span className="chip border border-caution/40 text-cautionfg">{p.tier}</span>}</td>
                       <td className="px-3 text-dim">{p.itinerary}<br />{String(p.issue).replace("_", " ")}</td>
                     </tr>
                   ))}
@@ -296,6 +303,7 @@ export function Notifications({ live, onError }: { live: any; onError: (e: strin
                     <span className="chip !px-1.5 border border-ai/40 text-aifg">{LANG[m.lang] || m.lang}</span>
                     <span className="chip !px-1.5 border border-line text-dim">{m.channel}</span>
                     {m.priority >= 30 && <span className="chip !px-1.5 border border-caution/40 text-cautionfg">priority</span>}
+                    {m.needs?.filter(isPet).map((x: string) => <span key={x} className="chip !px-1.5 border border-act/40 text-actfg">{needLabel(x)}</span>)}
                   </div>
                 </div>
                 <div className="flex-1 min-w-0">

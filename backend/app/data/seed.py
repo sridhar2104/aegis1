@@ -222,6 +222,12 @@ def _new_pax(rng, pid, o, d):
         needs.append("unaccompanied_minor")
     elif n < 0.025:
         needs.append("medical")
+    # own random stream per passenger, so adding pets leaves the rest of the seeded world unchanged
+    r_pet = random.Random(f"pet-{pid}").random()
+    if r_pet < 0.010:
+        needs.append("pet_in_cabin")   # travels with its owner
+    elif r_pet < 0.015:
+        needs.append("pet_in_hold")    # live animal carried in the hold
     lang = _pick_lang(rng, o, d)
     name = f"{rng.choice(FIRST)} {rng.choice(LAST)}"
     channel = "whatsapp" if rng.random() < 0.55 else ("sms" if rng.random() < 0.6 else "email")

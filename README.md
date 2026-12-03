@@ -50,7 +50,7 @@ by `backend/tests/test_pipeline.py::test_weather_flow`.
 | Suggested data | Where it lives | What's there |
 |---|---|---|
 | Mock schedule of 50–100 flights/trains | `data/seed.py` → `generate_world()` | **105 trips: 83 flights + 22 trains** across 20 stations. Flights are chained into aircraft rotations with turnaround times; trains have stops and track segments. Fixed seed (42), so every run is identical. |
-| Passenger bookings | `data/seed.py` | **~16,700 bookings** with PNR, fare class, loyalty tier, special needs (wheelchair, medical, unaccompanied minor), preferred language (6) and channel (WhatsApp / SMS / email). **~990 are connecting itineraries.** |
+| Passenger bookings | `data/seed.py` | **~16,700 bookings** with PNR, fare class, loyalty tier, special needs (wheelchair, medical, unaccompanied minor, pet in cabin / hold), preferred language (6) and channel (WhatsApp / SMS / email). **~990 are connecting itineraries.** |
 | Crew rosters | `data/seed.py` | **45 crew sets (23 flight, 22 train), 198 named crew members** with role, base, assigned legs, duty start and a 13 h FDP limit. 55% of flight crews start with tight duty time. Reserve crews (DEL 2, BOM 1, BLR 1), 7 maintenance gangs with skills and ETAs, and a parts inventory. |
 | Public weather API | `sim/feeds.py` → `fetch_live_weather()` | **Open-Meteo** current conditions for DEL, BOM, BLR (no key). Refreshes every 10 min (retries after 60 s on failure); falls back to a simulated baseline when offline. `LIVE_WEATHER=0` turns it off. Each card shows whether its reading is `live`, `simulated` or `scenario`. |
 | Simulated asset-health event stream | `sim/feeds.py` → `asset_tick()` | **13 assets** (track circuits, signal, point machine, overhead line, ILS, runway friction, jet bridges, baggage system, ground power unit, aircraft engine) each emit a reading every 2 s. Injected faults make readings drift toward failure; the Sentinel detects it with thresholds + a z-score. |
@@ -87,7 +87,7 @@ confidence = 0.35·constraint_satisfaction   (unresolved crew breaches, overnigh
 | **B Cancel & Consolidate**: local search cancels low-load round trips to free aircraft and crew | **B Divert**: alternate route, +55 min, no waiting |
 | **C Multimodal Bridge**: short-haul passengers to Shatabdi / Vande Bharat (DEL⇄JAI, DEL⇄LKO) | **C Manual line-clear working**: paper authority, 15 km/h, headway |
 
-Re-accommodation engine: priority-ordered (special assistance → premium → connecting) and capacity-constrained. Options
+Re-accommodation engine: priority-ordered (special assistance → pets → premium → connecting) and capacity-constrained. Options
 are direct, 1-stop via hub, **air→rail**, **interline partner seats**, or a protected next-morning departure with hotel.
 
 ### Cost model (₹, illustrative, see `engine.COST`)

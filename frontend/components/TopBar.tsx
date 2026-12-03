@@ -1,11 +1,12 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { post } from "@/lib/api";
 import { hhmm, inr, n } from "@/lib/format";
 import ThemeToggle from "./ThemeToggle";
 import { SCENARIO_ICON } from "./icons";
 import { UserMenu } from "./SignIn";
 import { useAuth } from "@/lib/auth";
+import { useAutoClear } from "@/lib/useAutoClear";
 import { Clapperboard, Keyboard, Pause, Play, RotateCcw } from "lucide-react";
 
 /* ------------------------------------------------------------------ header: identity + system state + clock */
@@ -199,11 +200,7 @@ export function PhaseRail({ live, onOpen }: { live: any; onOpen: (tab: string) =
 }
 
 export function Toast({ msg, onClose }: { msg: string | null; onClose: () => void }) {
-  useEffect(() => {
-    if (!msg) return;
-    const t = setTimeout(onClose, 5000);
-    return () => clearTimeout(t);
-  }, [msg, onClose]);
+  useAutoClear(msg, onClose);
   if (!msg) return null;
   return (
     <div role="status" className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-xl border border-warn/60 bg-panel px-4 py-2.5 text-[14px] text-warnfg shadow-2xl slide-in max-w-[640px]">

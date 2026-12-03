@@ -264,6 +264,11 @@ def priority_score(pax: dict, booking: dict) -> int:
         s += 100
     if "unaccompanied_minor" in pax["needs"]:
         s += 120
+    # animal welfare: after people needing assistance, ahead of loyalty status alone; the hold is the harsher wait
+    if "pet_in_hold" in pax["needs"]:
+        s += 70
+    elif "pet_in_cabin" in pax["needs"]:
+        s += 50
     s += {"platinum": 45, "gold": 30, "silver": 12}.get(pax["tier"], 0)
     if booking.get("cls") == "J":
         s += 25

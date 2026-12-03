@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { LogOut, ShieldCheck, UserRound } from "lucide-react";
 import { ROLE_HELP, type Role, useAuth } from "@/lib/auth";
+import { useAutoClear } from "@/lib/useAutoClear";
 import ThemeToggle from "./ThemeToggle";
 
 export function SignInScreen() {
@@ -9,6 +10,7 @@ export function SignInScreen() {
   const [u, setU] = useState("");
   const [p, setP] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  useAutoClear(err, () => setErr(null));
   const [busy, setBusy] = useState(false);
   const pwRef = useRef<HTMLInputElement>(null);
 

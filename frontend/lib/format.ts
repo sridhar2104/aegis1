@@ -21,3 +21,7 @@ export const pct = (x?: number | null) => (x === null || x === undefined ? "—"
 
 export const LANG: Record<string, string> = { en: "English", hi: "हिन्दी", ta: "தமிழ்", te: "తెలుగు", bn: "বাংলা", mr: "मराठी" };
 export const SPEECH_LANG: Record<string, string> = { en: "en-IN", hi: "hi-IN", ta: "ta-IN", te: "te-IN", bn: "bn-IN", mr: "mr-IN" };
+
+// special needs on a booking: "pet_in_cabin" -> "pet in cabin"
+export const needLabel = (x: string) => x.replace(/_/g, " ");
+export const isPet = (x: string) => x.startsWith("pet_");

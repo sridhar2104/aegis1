@@ -11,7 +11,7 @@ os.environ.setdefault("LIVE_WEATHER", "0")
 os.environ.setdefault("GEMINI_API_KEY", "")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from app import graph as G  # noqa: E402
+from app import engine, graph as G  # noqa: E402
 from app.agents import crowd, critic, passenger, replanner, sentinel  # noqa: E402
 from app.sim import feeds  # noqa: E402
 from app.twin import init_twin, twin  # noqa: E402
@@ -243,6 +243,21 @@ def test_reset_keeps_live_weather():
         assert twin.weather["BOM"]["source"] == "live" and twin.weather["BOM"]["temp_c"] == 27.0
     finally:  # don't leak the fake one station "live" weather into later tests
         twin.weather_live, twin.weather_source = None, "simulated baseline"
+
+
+def test_pets_are_on_the_priority_list():
+    """Travellers with a pet are prioritised: after special assistance, ahead of loyalty status alone."""
+    def score(*needs, tier="none"):
+        return engine.priority_score({"needs": list(needs), "tier": tier}, {"cls": "Y", "legs": ["X"]})
+    assert score("medical") > score("pet_in_hold") > score("pet_in_cabin") > score(tier="platinum") > score()
+    orch = _setup()
+    feeds.inject(twin, "thunderstorm_del")
+    sigs = [s for s in _tick(2) if s["kind"] == "weather"]
+    im = twin.disruptions[orch.on_signal(sigs[0], sync=True)]["impact"]
+    listed = [p for p in im["priority_pax"] if any(x.startswith("pet_") for x in p["needs"])]
+    assert im["pet_count"] == len(listed) > 0
+    scores = [p["score"] for p in im["priority_pax"]]
+    assert scores == sorted(scores, reverse=True)
 
 
 def test_options_never_offer_current_flight():

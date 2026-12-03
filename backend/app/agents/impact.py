@@ -143,6 +143,9 @@ def analyse(twin, event: dict) -> dict:
                         "score": sc, "itinerary": " → ".join([trips[bk["legs"][0]]["origin"]] + [trips[x]["dest"] for x in bk["legs"]]),
                         "issue": cls["needs"][bid][2] if bid in cls["needs"] else f"delayed {round(cls['delayed'][bid])} min"})
     pri.sort(key=lambda r: -r["score"])
+    pets = [r for r in pri if any(x.startswith("pet_") for x in r["needs"])]
+    # the list is capped for the UI, but travellers with pets are always on it
+    shown = pri[:40] + [r for r in pri[40:] if r in pets]
 
     crew_rows = []
     for b in breaches:
@@ -163,7 +166,7 @@ def analyse(twin, event: dict) -> dict:
     impact = {
         "flights_affected": flights, "trains_affected": trains, "pax_affected": len(pax_ids),
         "missed_connections": len(cls["missed"]), "needs_rebooking": len(cls["needs"]),
-        "crew_breaches": crew_rows, "priority_pax": pri[:40], "priority_count": len(pri),
+        "crew_breaches": crew_rows, "priority_pax": shown, "priority_count": len(pri), "pet_count": len(pets),
         "affected_trips": affected_rows, "cascade": cascade, "direct": direct,
         "max_wave": max([r["wave"] for r in cascade], default=0),
         "baseline": {"kpis": kpi_b, "cost": cost_b, "label": "Reactive baseline (no reserve crew, no proactive rebooking)"},
