@@ -24,7 +24,7 @@ export function useLive() {
   const [selfService, setSelfService] = useState<any[]>([]);
   const [lastExec, setLastExec] = useState<any>(null);
   const [liveDelivery, setLiveDelivery] = useState<any>(null);
-  const [handoffs, setHandoffs] = useState<{ open: number }>({ open: 0 }); // new object on every help desk change
+  const [handoffs, setHandoffs] = useState<{ open: number; waiting: number }>({ open: 0, waiting: 0 }); // new object on every help desk change
   const simRef = useRef({ base: 0, at: 0, rate: 0.5, paused: false });
   const wsRef = useRef<WebSocket | null>(null);
 
@@ -46,7 +46,7 @@ export function useLive() {
       setWeather(s.weather);
       setRate(s.rate);
       setPaused(s.paused);
-      setHandoffs({ open: s.handoffs_open || 0 });
+      setHandoffs(s.handoffs || { open: 0, waiting: 0 });
       simRef.current = { base: s.sim_now, at: Date.now(), rate: s.rate, paused: s.paused };
       setDisruptions((prev) => {
         const next: Record<string, any> = {};
@@ -138,7 +138,7 @@ export function useLive() {
             setImpacts((x) => (x[p.disruption_id] ? { ...x, [p.disruption_id]: { ...x[p.disruption_id], ...p } } : x));
             break;
           case "handoff":
-            setHandoffs({ open: p.open });
+            setHandoffs(p);
             break;
           case "plans":
             setPlans((x) => ({ ...x, [p.disruption_id]: p }));

@@ -23,7 +23,7 @@ export function useTheme(): Theme {
 }
 
 /** Light / dark switch. The choice is remembered on this device. */
-export default function ThemeToggle({ className = "", light = "Light", dark = "Dark" }: { className?: string; light?: string; dark?: string }) {
+export default function ThemeToggle({ className = "", light = "Light", dark = "Dark", compact = false }: { className?: string; compact?: boolean; light?: string; dark?: string }) {
   const [theme, setTheme] = useState<Theme>("dark");
   useEffect(() => {
     setTheme(document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
@@ -44,7 +44,7 @@ export default function ThemeToggle({ className = "", light = "Light", dark = "D
       title={`Switch to ${next} theme`}
     >
       {theme === "dark" ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
-      <span className="text-[13px]">{theme === "dark" ? light : dark}</span>
+      <span className={`text-[13px] ${compact ? "hidden 2xl:inline" : ""}`}>{theme === "dark" ? light : dark}</span>
     </button>
   );
 }

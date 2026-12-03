@@ -166,7 +166,7 @@ def state():
     snap = twin.snapshot()
     snap["llm"] = llm.status()
     snap["orchestrator"] = graph_mod.get_orchestrator().kind
-    snap["handoffs_open"] = helpdesk.open_count(twin)
+    snap["handoffs"] = helpdesk.counts(twin)
     snap["traces"] = list(bus.traces)[-150:]
     return snap
 

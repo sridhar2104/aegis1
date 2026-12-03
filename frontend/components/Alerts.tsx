@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Siren, WifiOff, X } from "lucide-react";
+import { Headset, Siren, WifiOff, X } from "lucide-react";
 import { elapsed } from "@/lib/actions";
 import { EventIcon } from "./icons";
 
@@ -30,6 +30,20 @@ export function ConnectionBanner({ connected }: { connected: boolean }) {
         <b>Reconnecting to the AEGIS server…</b>
         <span className="text-dim hidden sm:inline">Figures on screen may be out of date. Check the backend is running on port 8000.</span>
         <span className="ml-auto h-2 w-2 rounded-full bg-warn blink" aria-hidden="true" />
+      </div>
+    </div>
+  );
+}
+
+/** Travellers who asked for a person and have no answer yet: only someone here can reply to them. */
+export function HelpDeskBanner({ waiting, onOpen }: { waiting: number; onOpen: () => void }) {
+  if (!waiting) return null;
+  return (
+    <div role="status" className="border-b border-act/50 bg-act/10">
+      <div className="mx-auto max-w-[1680px] px-5 py-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px]">
+        <Headset size={17} aria-hidden="true" className="text-actfg shrink-0" />
+        <b className="text-actfg">{waiting === 1 ? "1 traveller is waiting" : `${waiting} travellers are waiting`} for a person to reply</b>
+        <button className="btn !py-1 ml-auto" onClick={onOpen}>Open help desk</button>
       </div>
     </div>
   );

@@ -5,7 +5,7 @@ import PlansPanel from "@/components/PlansPanel";
 import { AssetPanel, DisruptionList, TracePanel } from "@/components/SidePanels";
 import { AuditPanel, CrowdPanel, ImpactPanel, Notifications, WorkOrders } from "@/components/Tabs";
 import { PhaseRail, ScenarioPanel, Toast, TopBar } from "@/components/TopBar";
-import { ApprovalBanner, ConnectionBanner, ShortcutHelp } from "@/components/Alerts";
+import { ApprovalBanner, ConnectionBanner, HelpDeskBanner, ShortcutHelp } from "@/components/Alerts";
 import { DemoCaption, useDemo } from "@/components/Demo";
 import { TimelinePanel } from "@/components/Timeline";
 import { HelpDesk } from "@/components/HelpDesk";
@@ -130,7 +130,7 @@ function ControlTower() {
   };
 
   const badge: Record<string, { v: number; tone: string } | undefined> = {
-    helpdesk: live.handoffs.open ? { v: live.handoffs.open, tone: "bg-caution text-ink" } : undefined,
+    helpdesk: live.handoffs.waiting ? { v: live.handoffs.waiting, tone: "bg-caution text-ink" } : undefined,
     plans: (() => { const w = ds.filter((d) => d.status === "awaiting_approval").length; return w ? { v: w, tone: "bg-caution text-ink" } : undefined; })(),
     workorders: Object.keys(live.workOrders).length ? { v: Object.keys(live.workOrders).length, tone: "bg-track text-fg" } : undefined,
     comms: live.kpis?.notified ? { v: live.kpis.notified, tone: "bg-track text-fg" } : undefined,
@@ -141,6 +141,7 @@ function ControlTower() {
       <TopBar live={live} onError={setErr} onHelp={() => setHelp(true)} />
       <ConnectionBanner connected={live.connected} />
       <ApprovalBanner live={live} onReview={(did) => { setSelected(did); openTab("plans"); }} />
+      {tab !== "helpdesk" && <HelpDeskBanner waiting={live.handoffs.waiting} onOpen={() => openTab("helpdesk")} />}
       <main id="main" tabIndex={-1} className="mx-auto max-w-[1680px] px-5 py-5 space-y-5 outline-none">
         {!live.snap ? <DashboardSkeleton /> : (
           <>

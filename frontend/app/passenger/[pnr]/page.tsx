@@ -8,7 +8,7 @@ import { useAutoClear } from "@/lib/useAutoClear";
 import ThemeToggle from "@/components/ThemeToggle";
 import Waking from "@/components/Waking";
 import { ModeIcon } from "@/components/icons";
-import { BedDouble, Headset, Mic, PawPrint, Square, Users, Volume2, VolumeX } from "lucide-react";
+import { BedDouble, Headset, Mic, PawPrint, Square, Users, Volume2 } from "lucide-react";
 
 // the page already is the self service link, so hide "…refund: http://…" and end the sentence instead
 const stripLink = (s: string) => s.replace(/:?\s*https?:\/\/\S+/g, ".").replace(/\.\s*\./g, ".").replace(/\s+/g, " ").trim();
@@ -147,28 +147,9 @@ export default function PassengerPortal() {
   // talking to a person instead of the assistant
   const [human, setHuman] = useState(false);
   const desk = useRef({ id: "", seen: -1, open: false, ready: false });
-  const [muted, setMuted] = useState(false); // replies are shown but not read aloud; remembered on this device
-  const mutedRef = useRef(false); // current value for a reply that arrives after the button was pressed
   const [waiting, setWaiting] = useState(false);
   const waitingRef = useRef(false);
   const chatRef = useRef<HTMLDivElement | null>(null);
-  const applyMute = (m: boolean) => {
-    mutedRef.current = m;
-    setMuted(m);
-  };
-  useEffect(() => {
-    try {
-      applyMute(localStorage.getItem("aegis-mute") === "1");
-    } catch {}
-  }, []);
-  const toggleMute = () => {
-    const m = !mutedRef.current;
-    applyMute(m);
-    if (m && speaking === "chat") stopSpeech();
-    try {
-      localStorage.setItem("aegis-mute", m ? "1" : "0");
-    } catch {}
-  };
   // keep the newest message (or the typing dots) in view
   useEffect(() => {
     if (chatRef.current) chatRef.current.scrollTop = chatRef.current.scrollHeight;
@@ -384,7 +365,7 @@ export default function PassengerPortal() {
       const r = await post("/api/assistant", { pnr, text: msg, lang });
       setChat((c) => [...c, { who: "bot", text: r.reply, src: r.source }]);
       answered();
-      if (!mutedRef.current) speak(r.reply, "chat");
+      speak(r.reply, "chat");
       // voice rebooking: the assistant's decision is executed like a tap (refund still needs the Refund button)
       const opt = r.option_index !== null && r.option_index !== undefined ? r.options?.[r.option_index] : null;
       if (r.intent === "choose" && opt && !v?.locked) {
@@ -508,6 +489,7 @@ export default function PassengerPortal() {
   if (notFound) return <div className="min-h-screen grid place-content-center gap-3 text-center p-6"><p className="text-warnfg">{t.notFound}</p><a className="btn" href="/passenger">{t.tryOther}</a></div>;
   if (!v) return <div className="min-h-screen grid place-items-center p-6"><Waking loading={t.loading} text={t.waking} seconds={(n) => fill(t.seconds, { n })} /></div>;
 
+  const awaitingStaff = [...chat].reverse().find((c) => c.who !== "me")?.who !== "staff";
   // the trip is no longer what was booked: another trip, another time, or a refund
   const changed = v.current.length !== v.original.length || v.current.some((r: any, i: number) => r.id !== v.original[i].id || r.delay > 0);
   const choice = v.choice_kind === "refund" ? t.refundReq : v.choice_kind === "option" ? v.choice_label : t.accepted;
@@ -620,9 +602,6 @@ export default function PassengerPortal() {
                   <Square size={14} aria-hidden="true" /> {t.stop}
                 </button>
               )}
-              <button type="button" className="btn btn-ghost !px-2 !py-1.5" onClick={toggleMute} title={muted ? t.unmute : t.mute} aria-label={muted ? t.unmute : t.mute}>
-                {muted ? <VolumeX size={17} aria-hidden="true" /> : <Volume2 size={17} aria-hidden="true" />}
-              </button>
             </div>
           </div>
           <div ref={chatRef} className="space-y-2 max-h-64 overflow-auto scroll-thin mb-3">
@@ -641,7 +620,7 @@ export default function PassengerPortal() {
               </div>
             )}
           </div>
-          {human && <p role="status" className="flex items-start gap-1.5 text-[13px] text-okfg mb-2"><Headset size={15} aria-hidden="true" className="mt-0.5 shrink-0" /> {t.talkWait}</p>}
+          {human && awaitingStaff && <p role="status" className="flex items-start gap-1.5 text-[13px] text-okfg mb-2"><Headset size={15} aria-hidden="true" className="mt-0.5 shrink-0" /> {t.talkWait}</p>}
           {!human && <div className="flex flex-wrap gap-1.5 mb-2">
             {(CHIPS[lang] || CHIPS.en).map((s) => (
               <button key={s} className="chip border border-line text-dim hover:text-fg disabled:opacity-50" disabled={waiting} onClick={() => send(s)}>{s}</button>

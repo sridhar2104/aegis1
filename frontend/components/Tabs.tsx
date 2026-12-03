@@ -73,6 +73,7 @@ export function ImpactPanel({ live, did }: { live: any; did: string | null }) {
           <div className="rounded-xl border border-line overflow-hidden">
             <div className="px-3 pt-3 pb-2 space-y-2">
               <div className="panel-h">Priority passengers ({im.priority_count})</div>
+              <p className="text-[12px] text-dim">The + numbers are priority points. The traveller with the most points is rebooked and notified first.</p>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter priority passengers">
                 {PRIORITY_FILTERS.map(([k, label]) => {
                   const count = k ? im.priority_groups?.[k] ?? 0 : im.priority_count;
@@ -88,13 +89,14 @@ export function ImpactPanel({ live, did }: { live: any; did: string | null }) {
             </div>
             <div className="max-h-96 overflow-auto scroll-thin">
               <table className="w-full text-[12px]">
-                <thead className="text-dim sticky top-0 bg-panel"><tr>{["Rank", "Passenger", "Why", "Trip"].map((x) => <th key={x} className="text-left px-3 py-1.5 font-medium">{x}</th>)}</tr></thead>
+                <thead className="text-dim sticky top-0 bg-panel"><tr>{["Rank", "Passenger", "Points", "Trip"].map((x) => <th key={x} className="text-left px-3 py-1.5 font-medium">{x}</th>)}</tr></thead>
                 <tbody>
                   {shown.map((p: any) => (
                     <tr key={p.pax_id} className="border-t border-line/60 align-top">
                       <td className="px-3 py-1.5 num font-semibold">{p.rank}</td>
                       <td className="px-3 py-1.5"><div>{p.name}</div><div className="text-dim num">{p.pnr}</div></td>
                       <td className="px-3 py-1.5">
+                        <div className="font-semibold num">{p.score} points</div>
                         {(p.why || []).map(([reason, pts]: [string, number]) => <div key={reason}>{reason} <span className="num text-dim">+{pts}</span></div>)}
                         {p.declared?.length > 0 && <div className="text-cautionfg" title="Added by the traveller, not at booking">Please check: {p.declared.map(needLabel).join(", ")}</div>}
                       </td>

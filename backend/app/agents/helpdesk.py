@@ -24,13 +24,20 @@ def _add(h: dict, who: str, text: str, by: str | None = None) -> None:
     h["messages"].append({"n": len(h["messages"]), "who": who, "text": text, "by": by, "ts": time.time()})
 
 
-def open_count(twin) -> int:
-    return sum(1 for h in list(twin.handoffs.values()) if h["status"] == "open")
+def _waiting(h: dict) -> bool:
+    """Open, and the last word isn't ours."""
+    return h["status"] == "open" and (not h["messages"] or h["messages"][-1]["who"] != "staff")
+
+
+def counts(twin) -> dict:
+    with twin.lock:
+        rows = list(twin.handoffs.values())
+        return {"open": sum(h["status"] == "open" for h in rows), "waiting": sum(_waiting(h) for h in rows)}
 
 
 def _changed(twin) -> None:
     # /ws has no sign-in, so it only says that something changed; the chats are fetched with a signed-in request
-    bus.emit("handoff", {"open": open_count(twin)}, keep=False)
+    bus.emit("handoff", counts(twin), keep=False)
 
 
 def current(twin, pnr: str) -> dict | None:
@@ -77,8 +84,7 @@ def traveller_message(twin, pnr: str, text: str) -> dict:
 def queue(twin) -> list[dict]:
     """Open chats first: unanswered before answered, then by priority, then longest waiting. Closed ones last."""
     with twin.lock:
-        rows = [{**h, "messages": list(h["messages"]),
-                 "waiting": h["status"] == "open" and (not h["messages"] or h["messages"][-1]["who"] != "staff")}
+        rows = [{**h, "messages": list(h["messages"]), "waiting": _waiting(h)}
                 for h in twin.handoffs.values()]
     rows.sort(key=lambda h: (h["status"] != "open", not h["waiting"], -h["priority"], h["ts"]))
     return rows[:100]

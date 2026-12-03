@@ -25,10 +25,10 @@ export function TopBar({ live, onError, onHelp }: { live: any; onError: (e: stri
   const [time, day] = hhmm(Math.floor(live.simNow)).split("+");
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-ink/92 backdrop-blur">
-      <div className="mx-auto max-w-[1680px] px-5 py-3 min-h-16 flex flex-wrap items-center gap-x-6 gap-y-2">
+      <div className="mx-auto max-w-[1680px] px-5 py-3 min-h-16 flex flex-wrap items-center gap-x-4 2xl:gap-x-6 gap-y-2">
         <div className="flex items-baseline gap-3">
           <h1 className="display text-[22px] font-bold tracking-tight text-fg">AEGIS</h1>
-          <span className="text-dim text-[14px] hidden sm:inline">Operations control, Delhi</span>
+          <span className="text-dim text-[14px] whitespace-nowrap hidden sm:inline lg:hidden xl:inline">Operations control, Delhi</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
@@ -40,10 +40,10 @@ export function TopBar({ live, onError, onHelp }: { live: any; onError: (e: stri
             <span className={llm?.enabled ? "text-ai" : "text-dim"}>✦</span>
             <span className={llm?.enabled ? "text-aifg" : "text-dim"}>{llm?.enabled ? "Gemini reasoning" : "Rules only"}</span>
           </span>
-          <span className="hidden lg:inline text-dim">{live.snap?.orchestrator === "langgraph" ? "LangGraph agents" : "Agent runner"}</span>
+          <span className="hidden 2xl:inline text-dim">{live.snap?.orchestrator === "langgraph" ? "LangGraph agents" : "Agent runner"}</span>
         </div>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-1 2xl:gap-2">
           <div className="flex items-center gap-1 rounded-lg border border-line bg-panel pl-3 pr-1 py-1" title="Simulation clock (IST)">
             <span className="num text-[20px] text-fg whitespace-nowrap shrink-0">
               {time}
@@ -59,8 +59,8 @@ export function TopBar({ live, onError, onHelp }: { live: any; onError: (e: stri
             </select>
           </div>
           <button className="btn btn-ghost !px-2.5" onClick={onHelp} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Keyboard size={16} aria-hidden="true" /></button>
-          <ThemeToggle />
-          {auth.can("supervisor") && <button className="btn btn-ghost" onClick={() => { if (window.confirm("Reset the day? This clears every event, plan and notification.")) run(() => post("/api/reset")); }} title="Clear all events and start the day again (supervisor)"><RotateCcw size={15} aria-hidden="true" /> Reset</button>}
+          <ThemeToggle compact />
+          {auth.can("supervisor") && <button className="btn btn-ghost" onClick={() => { if (window.confirm("Reset the day? This clears every event, plan and notification.")) run(() => post("/api/reset")); }} aria-label="Reset the day" title="Clear all events and start the day again (supervisor)"><RotateCcw size={15} aria-hidden="true" /> Reset</button>}
           <UserMenu />
         </div>
       </div>

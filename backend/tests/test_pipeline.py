@@ -395,11 +395,12 @@ def test_help_desk():
     assert helpdesk.start(twin, pnr, "ta", [])["id"] == h["id"], "one open chat per traveller"
     helpdesk.traveller_message(twin, pnr, "x" * 900)
     q = helpdesk.queue(twin)
+    assert helpdesk.counts(twin) == {"open": 1, "waiting": 1}
     assert q[0]["waiting"] and len(q[0]["messages"][-1]["text"]) == helpdesk.MAX_TEXT
     helpdesk.reply(twin, h["id"], "On my way", "Asha", "human:Asha")
     assert not helpdesk.queue(twin)[0]["waiting"] and passenger.view(twin, pnr)["handoff"]["messages"][-1]["by"] == "Asha"
     helpdesk.close(twin, h["id"], "staff", "human:Asha")
-    assert helpdesk.open_count(twin) == 0
+    assert helpdesk.counts(twin) == {"open": 0, "waiting": 0}
     try:
         helpdesk.traveller_message(twin, pnr, "hello?")
         raise AssertionError("closed chats take no messages")

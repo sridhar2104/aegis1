@@ -2,22 +2,22 @@
 const UI: Record<string, Record<string, string>> = {
   en: { hello: "Hello", trip: "Your trip", original: "Originally booked", now: "Current itinerary", options: "Other options", accept: "Accept this plan", refund: "Full refund", choose: "Choose", ask: "Ask our assistant", speak: "Tap to speak", seats: "seats", via: "via", msgs: "Messages", confirmed: "Confirmed",
         listen: "Listen", stop: "Stop", delayed: "delayed", on_time: "on time", cancelled: "cancelled", refundReq: "Refund requested", placeholder: "Type your question…", tomorrow: "Tomorrow · hotel & meals included", noChange: "Your trip is on time. No change needed.",
-        mute: "Mute voice replies", unmute: "Turn voice replies on", typing: "Assistant is typing…", petOk: "Pet place available", petSet: "Your pet's place is confirmed" },
+        typing: "Assistant is typing…", petOk: "Pet place available", petSet: "Your pet's place is confirmed" },
   hi: { hello: "नमस्ते", trip: "आपकी यात्रा", original: "मूल बुकिंग", now: "वर्तमान यात्रा", options: "अन्य विकल्प", accept: "यह योजना स्वीकार करें", refund: "पूरा रिफ़ंड", choose: "चुनें", ask: "सहायक से पूछें", speak: "बोलने के लिए दबाएँ", seats: "सीटें", via: "होकर", msgs: "संदेश", confirmed: "पक्का",
         listen: "सुनें", stop: "रोकें", delayed: "विलंबित", on_time: "समय पर", cancelled: "रद्द", refundReq: "रिफ़ंड का अनुरोध किया गया", placeholder: "अपना सवाल लिखें…", tomorrow: "कल · होटल और भोजन शामिल", noChange: "आपकी यात्रा समय पर है। कोई बदलाव ज़रूरी नहीं।",
-        mute: "आवाज़ में जवाब बंद करें", unmute: "आवाज़ में जवाब चालू करें", typing: "सहायक जवाब लिख रहा है…", petOk: "पालतू के लिए जगह है", petSet: "आपके पालतू जानवर की जगह पक्की है" },
+        typing: "सहायक जवाब लिख रहा है…", petOk: "पालतू के लिए जगह है", petSet: "आपके पालतू जानवर की जगह पक्की है" },
   ta: { hello: "வணக்கம்", trip: "உங்கள் பயணம்", original: "முதல் முன்பதிவு", now: "தற்போதைய பயணம்", options: "மற்ற விருப்பங்கள்", accept: "இந்தத் திட்டத்தை ஏற்கவும்", refund: "முழுப் பணம் திருப்பு", choose: "தேர்வு", ask: "உதவியாளரிடம் கேளுங்கள்", speak: "பேச அழுத்தவும்", seats: "இருக்கைகள்", via: "வழியாக", msgs: "செய்திகள்", confirmed: "உறுதி",
         listen: "கேளுங்கள்", stop: "நிறுத்து", delayed: "தாமதம்", on_time: "சரியான நேரம்", cancelled: "ரத்து", refundReq: "பணம் திருப்பக் கோரப்பட்டது", placeholder: "உங்கள் கேள்வியை எழுதுங்கள்…", tomorrow: "நாளை · ஹோட்டல் மற்றும் உணவு உட்பட", noChange: "உங்கள் பயணம் சரியான நேரத்தில் உள்ளது. மாற்றம் தேவையில்லை.",
-        mute: "குரல் பதில்களை நிறுத்து", unmute: "குரல் பதில்களை இயக்கு", typing: "உதவியாளர் பதிலளிக்கிறார்…", petOk: "செல்லப்பிராணிக்கு இடம் உண்டு", petSet: "உங்கள் செல்லப்பிராணியின் இடம் உறுதி" },
+        typing: "உதவியாளர் பதிலளிக்கிறார்…", petOk: "செல்லப்பிராணிக்கு இடம் உண்டு", petSet: "உங்கள் செல்லப்பிராணியின் இடம் உறுதி" },
   te: { hello: "నమస్కారం", trip: "మీ ప్రయాణం", original: "అసలు బుకింగ్", now: "ప్రస్తుత ప్రయాణం", options: "ఇతర ఎంపికలు", accept: "ఈ ప్రణాళికను అంగీకరించండి", refund: "పూర్తి రీఫండ్", choose: "ఎంచుకోండి", ask: "సహాయకుడిని అడగండి", speak: "మాట్లాడటానికి నొక్కండి", seats: "సీట్లు", via: "మీదుగా", msgs: "సందేశాలు", confirmed: "ఖరారైంది",
         listen: "వినండి", stop: "ఆపు", delayed: "ఆలస్యం", on_time: "సమయానికి", cancelled: "రద్దు", refundReq: "రీఫండ్ అభ్యర్థించారు", placeholder: "మీ ప్రశ్న రాయండి…", tomorrow: "రేపు · హోటల్ మరియు భోజనం సహా", noChange: "మీ ప్రయాణం సమయానికి ఉంది. ఎలాంటి మార్పు అవసరం లేదు.",
-        mute: "వాయిస్ సమాధానాలు ఆపు", unmute: "వాయిస్ సమాధానాలు ప్రారంభించు", typing: "సహాయకుడు సమాధానం రాస్తున్నాడు…", petOk: "పెంపుడు జంతువుకు స్థలం ఉంది", petSet: "మీ పెంపుడు జంతువు స్థలం ఖరారైంది" },
+        typing: "సహాయకుడు సమాధానం రాస్తున్నాడు…", petOk: "పెంపుడు జంతువుకు స్థలం ఉంది", petSet: "మీ పెంపుడు జంతువు స్థలం ఖరారైంది" },
   bn: { hello: "নমস্কার", trip: "আপনার যাত্রা", original: "মূল বুকিং", now: "বর্তমান যাত্রা", options: "অন্যান্য বিকল্প", accept: "এই পরিকল্পনা গ্রহণ করুন", refund: "সম্পূর্ণ রিফান্ড", choose: "বেছে নিন", ask: "সহায়কের কাছে জানতে চান", speak: "বলতে চাপুন", seats: "আসন", via: "হয়ে", msgs: "বার্তা", confirmed: "নিশ্চিত",
         listen: "শুনুন", stop: "থামান", delayed: "বিলম্বিত", on_time: "সময়মতো", cancelled: "বাতিল", refundReq: "রিফান্ডের অনুরোধ করা হয়েছে", placeholder: "আপনার প্রশ্ন লিখুন…", tomorrow: "আগামীকাল · হোটেল ও খাবার সহ", noChange: "আপনার যাত্রা সময়মতো আছে। কোনো পরিবর্তনের দরকার নেই।",
-        mute: "ভয়েস উত্তর বন্ধ করুন", unmute: "ভয়েস উত্তর চালু করুন", typing: "সহায়ক উত্তর লিখছে…", petOk: "পোষা প্রাণীর জায়গা আছে", petSet: "আপনার পোষা প্রাণীর জায়গা নিশ্চিত" },
+        typing: "সহায়ক উত্তর লিখছে…", petOk: "পোষা প্রাণীর জায়গা আছে", petSet: "আপনার পোষা প্রাণীর জায়গা নিশ্চিত" },
   mr: { hello: "नमस्कार", trip: "तुमचा प्रवास", original: "मूळ बुकिंग", now: "सध्याचा प्रवास", options: "इतर पर्याय", accept: "ही योजना स्वीकारा", refund: "पूर्ण परतावा", choose: "निवडा", ask: "सहाय्यकाला विचारा", speak: "बोलण्यासाठी दाबा", seats: "जागा", via: "मार्गे", msgs: "संदेश", confirmed: "निश्चित",
         listen: "ऐका", stop: "थांबवा", delayed: "उशीर", on_time: "वेळेवर", cancelled: "रद्द", refundReq: "परताव्याची विनंती केली", placeholder: "तुमचा प्रश्न लिहा…", tomorrow: "उद्या · हॉटेल व जेवण समाविष्ट", noChange: "तुमचा प्रवास वेळेवर आहे. कोणताही बदल आवश्यक नाही.",
-        mute: "आवाजी उत्तरे बंद करा", unmute: "आवाजी उत्तरे सुरू करा", typing: "सहाय्यक उत्तर लिहित आहे…", petOk: "पाळीव प्राण्यासाठी जागा आहे", petSet: "तुमच्या पाळीव प्राण्याची जागा निश्चित आहे" },
+        typing: "सहाय्यक उत्तर लिहित आहे…", petOk: "पाळीव प्राण्यासाठी जागा आहे", petSet: "तुमच्या पाळीव प्राण्याची जागा निश्चित आहे" },
 };
 // quick questions per language (their keywords are understood by the assistant even without Gemini)
 export const CHIPS: Record<string, string[]> = {
@@ -49,7 +49,7 @@ const MORE: Record<string, Record<string, string>> = {
     before: "Before", after: "Now", sameArr: "Arrives as planned", laterArr: "Arrives {d} later", earlierArr: "Arrives {d} earlier", hm: "{h} h {m} min", h: "{h} h", m: "{m} min",
     needsTitle: "Special needs", needsHint: "Tell us what you need and we'll look after you first. Staff will check this at the airport.", added: "added by you",
     withYou: "Travelling with", together: "Choose for all {n} of us", togetherHint: "These options have room for everyone. A refund is only for you.",
-    talk: "Talk to a person", talkWait: "A staff member can see this chat and will reply here.", talkEnd: "Back to the assistant", talkClosed: "The staff member has ended the chat. The assistant is back.", staff: "Staff",
+    talk: "Talk to a person", talkWait: "Your chat has been sent to our staff. A person will reply here, so it may take a few minutes. For an instant answer, go back to the assistant.", talkEnd: "Back to the assistant", talkClosed: "The staff member has ended the chat. The assistant is back.", staff: "Staff",
   },
   hi: {
     light: "लाइट", dark: "डार्क",
@@ -69,7 +69,7 @@ const MORE: Record<string, Record<string, string>> = {
     before: "पहले", after: "अब", sameArr: "तय समय पर पहुँचेंगे", laterArr: "{d} देर से पहुँचेंगे", earlierArr: "{d} पहले पहुँचेंगे", hm: "{h} घंटे {m} मिनट", h: "{h} घंटे", m: "{m} मिनट",
     needsTitle: "विशेष ज़रूरतें", needsHint: "अपनी ज़रूरत बताएँ, हम पहले आपका ध्यान रखेंगे। कर्मचारी हवाई अड्डे पर इसकी जाँच करेंगे।", added: "आपने जोड़ा",
     withYou: "साथ यात्रा कर रहे हैं", together: "हम सभी {n} लोगों के लिए चुनें", togetherHint: "इन विकल्पों में सबके लिए जगह है। रिफ़ंड केवल आपके लिए है।",
-    talk: "किसी व्यक्ति से बात करें", talkWait: "एक कर्मचारी यह चैट देख सकता है और यहीं जवाब देगा।", talkEnd: "सहायक पर लौटें", talkClosed: "कर्मचारी ने चैट समाप्त कर दी है। अब सहायक जवाब देगा।", staff: "कर्मचारी",
+    talk: "किसी व्यक्ति से बात करें", talkWait: "आपकी चैट हमारे कर्मचारियों को भेज दी गई है। कोई व्यक्ति यहीं जवाब देगा, इसमें कुछ मिनट लग सकते हैं। तुरंत जवाब के लिए सहायक पर लौटें।", talkEnd: "सहायक पर लौटें", talkClosed: "कर्मचारी ने चैट समाप्त कर दी है। अब सहायक जवाब देगा।", staff: "कर्मचारी",
   },
   ta: {
     light: "வெளிச்சம்", dark: "இருள்",
@@ -89,7 +89,7 @@ const MORE: Record<string, Record<string, string>> = {
     before: "முன்பு", after: "இப்போது", sameArr: "திட்டமிட்டபடி வருகை", laterArr: "{d} தாமதமாக வருகை", earlierArr: "{d} முன்னதாக வருகை", hm: "{h} மணி {m} நிமிடம்", h: "{h} மணி", m: "{m} நிமிடம்",
     needsTitle: "சிறப்புத் தேவைகள்", needsHint: "உங்கள் தேவையைச் சொல்லுங்கள்; உங்களை முதலில் கவனிப்போம். ஊழியர்கள் விமான நிலையத்தில் சரிபார்ப்பார்கள்.", added: "நீங்கள் சேர்த்தது",
     withYou: "உடன் பயணிப்பவர்கள்", together: "எங்கள் {n} பேருக்கும் தேர்ந்தெடு", togetherHint: "இந்த விருப்பங்களில் அனைவருக்கும் இடம் உண்டு. பணம் திருப்புதல் உங்களுக்கு மட்டும்.",
-    talk: "ஒருவரிடம் பேசுங்கள்", talkWait: "ஊழியர் ஒருவர் இந்த உரையாடலைப் பார்த்து இங்கே பதிலளிப்பார்.", talkEnd: "உதவியாளருக்குத் திரும்பு", talkClosed: "ஊழியர் உரையாடலை முடித்துவிட்டார். இனி உதவியாளர் பதிலளிப்பார்.", staff: "ஊழியர்",
+    talk: "ஒருவரிடம் பேசுங்கள்", talkWait: "உங்கள் உரையாடல் ஊழியர்களுக்கு அனுப்பப்பட்டது. ஒருவர் இங்கே பதிலளிப்பார்; சில நிமிடங்கள் ஆகலாம். உடனடி பதிலுக்கு உதவியாளருக்குத் திரும்புங்கள்.", talkEnd: "உதவியாளருக்குத் திரும்பு", talkClosed: "ஊழியர் உரையாடலை முடித்துவிட்டார். இனி உதவியாளர் பதிலளிப்பார்.", staff: "ஊழியர்",
   },
   te: {
     light: "లైట్", dark: "డార్క్",
@@ -109,7 +109,7 @@ const MORE: Record<string, Record<string, string>> = {
     before: "ముందు", after: "ఇప్పుడు", sameArr: "అనుకున్న సమయానికి చేరుకుంటారు", laterArr: "{d} ఆలస్యంగా చేరుకుంటారు", earlierArr: "{d} ముందుగా చేరుకుంటారు", hm: "{h} గం {m} నిమి", h: "{h} గం", m: "{m} నిమి",
     needsTitle: "ప్రత్యేక అవసరాలు", needsHint: "మీ అవసరం చెప్పండి, ముందుగా మిమ్మల్ని చూసుకుంటాము. సిబ్బంది విమానాశ్రయంలో దీన్ని పరిశీలిస్తారు.", added: "మీరు చేర్చారు",
     withYou: "కలిసి ప్రయాణిస్తున్నవారు", together: "మా {n} మందికీ ఎంచుకోండి", togetherHint: "ఈ ఎంపికల్లో అందరికీ స్థలం ఉంది. రీఫండ్ మీకు మాత్రమే.",
-    talk: "ఒక వ్యక్తితో మాట్లాడండి", talkWait: "సిబ్బంది ఈ చాట్‌ను చూసి ఇక్కడే సమాధానం ఇస్తారు.", talkEnd: "సహాయకుడికి తిరిగి వెళ్లండి", talkClosed: "సిబ్బంది చాట్ ముగించారు. ఇప్పుడు సహాయకుడు సమాధానం ఇస్తాడు.", staff: "సిబ్బంది",
+    talk: "ఒక వ్యక్తితో మాట్లాడండి", talkWait: "మీ చాట్‌ను మా సిబ్బందికి పంపాము. ఒక వ్యక్తి ఇక్కడే సమాధానం ఇస్తారు; కొన్ని నిమిషాలు పట్టవచ్చు. వెంటనే సమాధానం కావాలంటే సహాయకుడికి తిరిగి వెళ్లండి.", talkEnd: "సహాయకుడికి తిరిగి వెళ్లండి", talkClosed: "సిబ్బంది చాట్ ముగించారు. ఇప్పుడు సహాయకుడు సమాధానం ఇస్తాడు.", staff: "సిబ్బంది",
   },
   bn: {
     light: "লাইট", dark: "ডার্ক",
@@ -129,7 +129,7 @@ const MORE: Record<string, Record<string, string>> = {
     before: "আগে", after: "এখন", sameArr: "নির্ধারিত সময়ে পৌঁছাবেন", laterArr: "{d} দেরিতে পৌঁছাবেন", earlierArr: "{d} আগে পৌঁছাবেন", hm: "{h} ঘণ্টা {m} মিনিট", h: "{h} ঘণ্টা", m: "{m} মিনিট",
     needsTitle: "বিশেষ প্রয়োজন", needsHint: "আপনার প্রয়োজন জানান, আমরা আগে আপনার খেয়াল রাখব। কর্মীরা বিমানবন্দরে এটি যাচাই করবেন।", added: "আপনি যোগ করেছেন",
     withYou: "সঙ্গে যাচ্ছেন", together: "আমাদের {n} জনের জন্যই বেছে নিন", togetherHint: "এই বিকল্পগুলিতে সবার জায়গা আছে। রিফান্ড শুধু আপনার জন্য।",
-    talk: "একজনের সঙ্গে কথা বলুন", talkWait: "একজন কর্মী এই চ্যাট দেখতে পাচ্ছেন এবং এখানেই উত্তর দেবেন।", talkEnd: "সহায়কের কাছে ফিরুন", talkClosed: "কর্মী চ্যাট শেষ করেছেন। এখন সহায়ক উত্তর দেবে।", staff: "কর্মী",
+    talk: "একজনের সঙ্গে কথা বলুন", talkWait: "আপনার চ্যাট আমাদের কর্মীদের কাছে পাঠানো হয়েছে। একজন এখানেই উত্তর দেবেন, কয়েক মিনিট লাগতে পারে। সঙ্গে সঙ্গে উত্তর চাইলে সহায়কের কাছে ফিরুন।", talkEnd: "সহায়কের কাছে ফিরুন", talkClosed: "কর্মী চ্যাট শেষ করেছেন। এখন সহায়ক উত্তর দেবে।", staff: "কর্মী",
   },
   mr: {
     light: "लाइट", dark: "डार्क",
@@ -149,7 +149,7 @@ const MORE: Record<string, Record<string, string>> = {
     before: "आधी", after: "आता", sameArr: "ठरलेल्या वेळी पोहोचाल", laterArr: "{d} उशिरा पोहोचाल", earlierArr: "{d} आधी पोहोचाल", hm: "{h} तास {m} मिनिटे", h: "{h} तास", m: "{m} मिनिटे",
     needsTitle: "विशेष गरजा", needsHint: "तुमची गरज सांगा, आम्ही आधी तुमची काळजी घेऊ. कर्मचारी विमानतळावर याची तपासणी करतील.", added: "तुम्ही जोडले",
     withYou: "सोबत प्रवास करणारे", together: "आम्हा {n} जणांसाठी निवडा", togetherHint: "या पर्यायांमध्ये सर्वांसाठी जागा आहे. परतावा फक्त तुमच्यासाठी आहे.",
-    talk: "व्यक्तीशी बोला", talkWait: "एक कर्मचारी ही चॅट पाहू शकतो आणि इथेच उत्तर देईल.", talkEnd: "सहाय्यकाकडे परत जा", talkClosed: "कर्मचाऱ्याने चॅट संपवली आहे. आता सहाय्यक उत्तर देईल.", staff: "कर्मचारी",
+    talk: "व्यक्तीशी बोला", talkWait: "तुमची चॅट आमच्या कर्मचाऱ्यांना पाठवली आहे. एक व्यक्ती इथेच उत्तर देईल, काही मिनिटे लागू शकतात. लगेच उत्तर हवे असल्यास सहाय्यकाकडे परत जा.", talkEnd: "सहाय्यकाकडे परत जा", talkClosed: "कर्मचाऱ्याने चॅट संपवली आहे. आता सहाय्यक उत्तर देईल.", staff: "कर्मचारी",
   },
 };
 
