@@ -10,6 +10,13 @@ export const setToken = (t: string | null) => {
 /** Fired when the server says the session is missing or expired, so the app can show the sign-in screen. */
 export const AUTH_EXPIRED = "aegis-auth-expired";
 
+/** status and code let a page explain the problem in its own words; a network failure has neither. */
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public code?: string) {
+    super(message);
+  }
+}
+
 export async function api<T = any>(path: string, init?: RequestInit & { json?: any }): Promise<T> {
   const opts: RequestInit = { ...init };
   const headers: Record<string, string> = { ...((init?.headers as Record<string, string>) || {}) };
@@ -24,12 +31,14 @@ export async function api<T = any>(path: string, init?: RequestInit & { json?: a
   const r = await fetch(API + path, { cache: "no-store", ...opts });
   if (!r.ok) {
     let msg = r.statusText;
+    let code: string | undefined;
     try {
       const j = await r.json();
-      msg = j.detail || msg;
+      msg = j.detail?.message || j.detail || msg;
+      code = j.detail?.code || undefined;
     } catch {}
     if (r.status === 401 && token && typeof window !== "undefined") window.dispatchEvent(new Event(AUTH_EXPIRED));
-    throw new Error(msg);
+    throw new ApiError(msg, r.status, code);
   }
   return r.json();
 }

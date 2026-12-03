@@ -22,6 +22,7 @@ LANG_NAMES = {"en": "English", "hi": "Hindi", "ta": "Tamil", "te": "Telugu", "bn
 
 T = {
     "en": {
+        "pet": "Your pet's place is confirmed on this trip.",
         "delayed": "Dear {name}, {trip} ({route}) is delayed due to {reason}. New departure {time}.",
         "rebooked": "Dear {name}, {trip} is affected by {reason}. We have rebooked you on {new} ({mode}) departing {time}, arriving {arr}.",
         "next_day": "Dear {name}, due to {reason} no same-day option is available. You are confirmed on {new} tomorrow at {time}. Hotel and meals are covered — voucher {voucher}.",
@@ -31,6 +32,7 @@ T = {
         "flight": "flight", "train": "train",
     },
     "hi": {
+        "pet": "इस यात्रा में आपके पालतू जानवर की जगह पक्की है।",
         "delayed": "प्रिय {name}, {reason} के कारण {trip} ({route}) में देरी है। नया प्रस्थान समय {time}।",
         "rebooked": "प्रिय {name}, {reason} के कारण {trip} प्रभावित है। आपको {new} ({mode}) पर रीबुक किया गया है — प्रस्थान {time}, आगमन {arr}।",
         "next_day": "प्रिय {name}, {reason} के कारण आज कोई विकल्प उपलब्ध नहीं है। आपकी सीट कल {time} बजे {new} पर पक्की है। होटल और भोजन की व्यवस्था हमारी ओर से है — वाउचर {voucher}।",
@@ -40,6 +42,7 @@ T = {
         "flight": "उड़ान", "train": "ट्रेन",
     },
     "ta": {
+        "pet": "இந்தப் பயணத்தில் உங்கள் செல்லப்பிராணிக்கான இடம் உறுதி செய்யப்பட்டுள்ளது.",
         "delayed": "அன்புள்ள {name}, {reason} காரணமாக {trip} ({route}) தாமதமாகிறது. புதிய புறப்பாடு நேரம் {time}.",
         "rebooked": "அன்புள்ள {name}, {reason} காரணமாக {trip} பாதிக்கப்பட்டுள்ளது. உங்களுக்கு {new} ({mode}) இல் மாற்று பயணம் உறுதி செய்யப்பட்டுள்ளது — புறப்பாடு {time}, வருகை {arr}.",
         "next_day": "அன்புள்ள {name}, {reason} காரணமாக இன்று மாற்று வழி இல்லை. நாளை {time} மணிக்கு {new} இல் உங்கள் இருக்கை உறுதி. ஹோட்டல் மற்றும் உணவு எங்கள் பொறுப்பு — வவுச்சர் {voucher}.",
@@ -49,6 +52,7 @@ T = {
         "flight": "விமானம்", "train": "ரயில்",
     },
     "te": {
+        "pet": "ఈ ప్రయాణంలో మీ పెంపుడు జంతువుకు స్థలం ఖరారైంది.",
         "delayed": "ప్రియమైన {name}, {reason} కారణంగా {trip} ({route}) ఆలస్యమవుతోంది. కొత్త బయలుదేరే సమయం {time}.",
         "rebooked": "ప్రియమైన {name}, {reason} కారణంగా {trip} ప్రభావితమైంది. మిమ్మల్ని {new} ({mode}) లో రీబుక్ చేశాము — బయలుదేరడం {time}, చేరుకోవడం {arr}.",
         "next_day": "ప్రియమైన {name}, {reason} కారణంగా ఈరోజు ప్రత్యామ్నాయం లేదు. రేపు {time} కి {new} లో మీ సీటు ఖరారైంది. హోటల్ మరియు భోజనం మా బాధ్యత — వోచర్ {voucher}.",
@@ -58,6 +62,7 @@ T = {
         "flight": "విమానం", "train": "రైలు",
     },
     "bn": {
+        "pet": "এই যাত্রায় আপনার পোষা প্রাণীর জায়গা নিশ্চিত।",
         "delayed": "প্রিয় {name}, {reason} কারণে {trip} ({route}) দেরিতে ছাড়বে। নতুন ছাড়ার সময় {time}।",
         "rebooked": "প্রিয় {name}, {reason} কারণে {trip} প্রভাবিত হয়েছে। আপনাকে {new} ({mode})-এ রিবুক করা হয়েছে — ছাড়বে {time}, পৌঁছাবে {arr}।",
         "next_day": "প্রিয় {name}, {reason} কারণে আজ কোনো বিকল্প নেই। আগামীকাল {time}-এ {new}-এ আপনার আসন নিশ্চিত। হোটেল ও খাবারের ব্যবস্থা আমাদের — ভাউচার {voucher}।",
@@ -67,6 +72,7 @@ T = {
         "flight": "ফ্লাইট", "train": "ট্রেন",
     },
     "mr": {
+        "pet": "या प्रवासात तुमच्या पाळीव प्राण्याची जागा निश्चित आहे.",
         "delayed": "प्रिय {name}, {reason} मुळे {trip} ({route}) ला उशीर होत आहे. नवीन सुटण्याची वेळ {time}.",
         "rebooked": "प्रिय {name}, {reason} मुळे {trip} प्रभावित झाली आहे. आम्ही तुम्हाला {new} ({mode}) वर रीबुक केले आहे — सुटणे {time}, पोहोचणे {arr}.",
         "next_day": "प्रिय {name}, {reason} मुळे आज पर्याय उपलब्ध नाही. उद्या {time} वाजता {new} वर तुमची जागा निश्चित आहे. हॉटेल व जेवणाची व्यवस्था आमच्याकडून — व्हाउचर {voucher}.",
@@ -119,6 +125,8 @@ def compose(pax: dict, booking: dict, trips: dict, event: dict, a: dict | None, 
         mode = t["train"] if a["kind"] == "rail" else t["flight"]
         body = t["rebooked"].format(name=pax["name"].split()[0], trip=trip_label, reason=reason, new=new, mode=mode,
                                     time=hhmm(a["new_dep"]), arr=hhmm(a["new_arr"]))
+    if a is not None and a.get("pet"):  # only when this plan reserved the place
+        body += " " + t["pet"]
     msg = (opener + " " if opener else "") + body + " " + t["link"].format(link=link)
     return cat, msg
 

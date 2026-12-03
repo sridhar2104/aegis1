@@ -260,6 +260,153 @@ def test_pets_are_on_the_priority_list():
     assert scores == sorted(scores, reverse=True)
 
 
+def _pet_counts():
+    """Pets on board per (trip, kind) in the live state, with each trip's limit."""
+    left = engine.pet_space(twin.world, lambda bid: (twin.effective_booking(bid) or twin.world["bookings"][bid])["legs"])
+    return {(tid, k): n for tid, kinds in left.items() for k, n in kinds.items()}
+
+
+def test_pet_safe_rebooking():
+    """Pets are only rebooked or offered onto trips with a free pet place, never onto a partner airline."""
+    orch = _setup()
+    assert min(_pet_counts().values()) >= 0, "the seeded day respects the limits"
+    feeds.inject(twin, "thunderstorm_del")
+    sigs = [s for s in _tick(2) if s["kind"] == "weather"]
+    did = orch.on_signal(sigs[0], sync=True)
+    d = twin.disruptions[did]
+    kinds = dict(engine.pet_bookings(twin.world))
+    for pid in d["pending_plans"]:
+        plan = twin.plans[pid]
+        pets = [a for a in plan["assignments"] if a["booking"] in kinds]
+        assert plan["kpis"]["pets_rebooked"] == len(pets)
+        assert all(a["kind"] != "interline" for a in pets)
+    best = max(d["pending_plans"], key=lambda pid: twin.plans[pid]["kpis"]["pets_rebooked"])
+    assert twin.plans[best]["kpis"]["pets_rebooked"] > 0
+    orch.decide(did, {"action": "approve", "plan_id": best}, sync=True)
+    assert min(_pet_counts().values()) >= 0, "no trip carries more pets than it has places"
+    # the message says so, and self-service offers only trips with a place left
+    moved = {a["booking"] for a in twin.plans[best]["assignments"]} & set(kinds)
+    pnrs = {twin.world["bookings"][b]["pnr"] for b in moved}
+    assert all("Your pet's place is confirmed" in n["content_i18n"]["en"] for n in twin.notifications if n["pnr"] in pnrs)
+    offered = 0
+    for bid, kind in kinds.items():
+        for o in passenger.options(twin, twin.world["bookings"][bid]["pnr"]):
+            left = _pet_counts() if not offered else left
+            offered += 1
+            assert all(left[lg, kind] > 0 for lg in o["legs"])
+    assert offered
+
+
+def test_assistant_pet_and_hotel_answers():
+    _setup()
+    by_kind = {k: twin.world["bookings"][b]["pnr"] for b, k in engine.pet_bookings(twin.world)}
+    petless = next(b["pnr"] for b in twin.world["bookings"].values() if not twin.world["passengers"][b["pax_id"]]["needs"])
+    for lang, q in {"en": "Can my pet travel with me?", "hi": "क्या मेरा पालतू साथ जा सकता है?", "ta": "என் செல்லப்பிராணி வரலாமா?",
+                    "te": "నా పెంపుడు జంతువు రావచ్చా?", "bn": "আমার পোষা প্রাণী যেতে পারবে?", "mr": "माझा पाळीव प्राणी येऊ शकतो का?"}.items():
+        for key, pnr in [*by_kind.items(), ("pet_none", petless)]:
+            r = passenger.assistant(twin, pnr, q, lang)
+            assert r["intent"] == "pet" and r["reply"] == passenger.REPLIES[lang][key], (lang, key)
+    assert passenger.assistant(twin, petless, "Is my dog confirmed?", "en")["intent"] == "pet"  # must not accept a plan
+    assert passenger.assistant(twin, petless, "what is my location", "en")["intent"] != "pet"
+    for lang in passenger.REPLIES:  # every language has every template
+        assert passenger.REPLIES[lang].keys() == passenger.REPLIES["en"].keys()
+    r = passenger.assistant(twin, petless, "Do I get a hotel?", "en")["reply"]
+    assert r.startswith("Your trip is on time. A hotel is covered only if")
+
+
+def _storm(orch):
+    feeds.inject(twin, "thunderstorm_del")
+    sigs = [s for s in _tick(2) if s["kind"] == "weather"]
+    return orch.on_signal(sigs[0], sync=True)
+
+
+def test_families_stay_together():
+    orch = _setup()
+    book, pax = twin.world["bookings"], twin.world["passengers"]
+    assert twin.groups
+    for bids in twin.groups.values():
+        assert 2 <= len(bids) <= 4 and len({tuple(book[b]["legs"]) for b in bids}) == 1
+        assert len({pax[book[b]["pax_id"]]["name"].split()[-1] for b in bids}) == 1
+        assert not any("unaccompanied_minor" in pax[book[b]["pax_id"]]["needs"] for b in bids)
+    did = _storm(orch)
+    best = max(twin.disruptions[did]["pending_plans"], key=lambda p: twin.plans[p]["kpis"]["groups_rebooked"])
+    k = twin.plans[best]["kpis"]
+    assert k["groups_rebooked"] == k["groups_together"] > 0
+    orch.decide(did, {"action": "approve", "plan_id": best}, sync=True)
+    load = twin.effective_load()
+    assert all(load[t["id"]] <= t["capacity"] for t in twin.world["trips"].values()), "no trip is overbooked"
+    # one person rebooks the whole family; a refund only ever covers the person who asked
+    moved = {a["booking"] for a in twin.plans[best]["assignments"]}
+    bids = next(g for g in twin.groups.values() if g[0] in moved and passenger.options(twin, book[g[0]]["pnr"]))
+    pnr = book[bids[0]]["pnr"]
+    assert passenger.view(twin, pnr)["party_size"] == len(bids) == len(passenger.view(twin, pnr)["companions"]) + 1
+    o = passenger.options(twin, pnr)[0]
+    passenger.choose(twin, pnr, {"action": "option", "index": o["index"], "scope": "group"})
+    assert all(twin.locked[b]["new_legs"] == (o["legs"] or o["numbers"]) for b in bids)
+    other = next(g for g in twin.groups.values() if g[0] in moved and g[0] not in twin.locked)
+    passenger.choose(twin, book[other[0]]["pnr"], {"action": "refund", "scope": "group"})
+    assert other[0] in twin.locked and other[1] not in twin.locked
+
+
+def test_self_declared_needs():
+    orch = _setup()
+    did = _storm(orch)
+    d = twin.disruptions[did]
+    book, pax = twin.world["bookings"], twin.world["passengers"]
+    bid = next(b for b in twin.impact_issues[did] if engine.priority_score(pax[book[b]["pax_id"]], book[b]) == 0)
+    pnr, before = book[bid]["pnr"], d["impact"]["priority_count"]
+    v = passenger.declare_need(twin, pnr, "medical", True)
+    assert v["priority_score"] == 100 and v["declared"] == ["medical"]
+    row = next(r for r in d["impact"]["priority_pax"] if r["pnr"] == pnr)
+    assert d["impact"]["priority_count"] == before + 1 and row["why"] == [("Medical", 100)] and row["declared"] == ["medical"]
+    assert passenger.declare_need(twin, pnr, "medical", False)["priority_score"] == 0
+    assert d["impact"]["priority_count"] == before
+    for r in d["impact"]["priority_pax"]:
+        assert r["score"] == sum(x for _, x in r["why"])
+    # needs from the booking can't be removed here, minors can't be self-declared, and a full trip takes no more pets
+    booked = next(b for b, k in engine.pet_bookings(twin.world))
+    for need, on, who in [(engine.pet_kind(pax[book[booked]["pax_id"]]), False, booked), ("unaccompanied_minor", True, bid)]:
+        try:
+            passenger.declare_need(twin, book[who]["pnr"], need, on)
+            raise AssertionError("should be refused")
+        except ValueError:
+            pass
+    added = 0
+    trip = next(t for t in twin.world["trips"].values() if t["vtype"] == "A320")
+    for b in twin.booking_idx[trip["id"]]:
+        if not engine.pet_kind(pax[book[b]["pax_id"]]):
+            try:
+                passenger.declare_need(twin, book[b]["pnr"], "pet_in_cabin", True)
+                added += 1
+            except passenger.Refused as e:
+                assert e.code == "no_pet_place"
+                break
+    else:
+        raise AssertionError("the pet limit was never reached")
+    assert added <= 3 and min(_pet_counts().values()) >= 0
+
+
+def test_help_desk():
+    _setup()
+    from app.agents import helpdesk
+    pnr = next(iter(twin.pnr_idx))
+    h = helpdesk.start(twin, pnr, "ta", [{"who": "me", "text": "hi"}, {"who": "bot", "text": "hello"}, "junk"])
+    assert [m["who"] for m in h["messages"]] == ["traveller", "assistant"]
+    assert helpdesk.start(twin, pnr, "ta", [])["id"] == h["id"], "one open chat per traveller"
+    helpdesk.traveller_message(twin, pnr, "x" * 900)
+    q = helpdesk.queue(twin)
+    assert q[0]["waiting"] and len(q[0]["messages"][-1]["text"]) == helpdesk.MAX_TEXT
+    helpdesk.reply(twin, h["id"], "On my way", "Asha", "human:Asha")
+    assert not helpdesk.queue(twin)[0]["waiting"] and passenger.view(twin, pnr)["handoff"]["messages"][-1]["by"] == "Asha"
+    helpdesk.close(twin, h["id"], "staff", "human:Asha")
+    assert helpdesk.open_count(twin) == 0
+    try:
+        helpdesk.traveller_message(twin, pnr, "hello?")
+        raise AssertionError("closed chats take no messages")
+    except ValueError:
+        pass
+
+
 def test_options_never_offer_current_flight():
     """Regression: a merely delayed passenger (no rebooking overlay) was offered the flight they are already on."""
     orch = _setup()

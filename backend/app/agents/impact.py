@@ -67,6 +67,43 @@ def build_graph(world: dict) -> nx.DiGraph:
     return g
 
 
+# filters on the priority list: key -> does this traveller belong to it?
+PRIORITY_GROUPS = {
+    "minor": lambda p: "unaccompanied_minor" in p["needs"],
+    "medical": lambda p: "medical" in p["needs"],
+    "wheelchair": lambda p: "wheelchair" in p["needs"],
+    "pets": lambda p: engine.pet_kind(p) is not None,
+    "loyalty": lambda p: p["tier"] != "none",
+}
+
+
+def priority_fields(twin, issues: dict) -> dict:
+    """The ranked priority list for one event. issues: {booking id: what happened to it}."""
+    w = twin.world
+    pri = []
+    for bid, issue in issues.items():
+        bk = w["bookings"][bid]
+        p = w["passengers"][bk["pax_id"]]
+        why = engine.priority_reasons(p, bk)
+        score = sum(pts for _, pts in why)
+        if score >= 30:
+            stops = [w["trips"][bk["legs"][0]]["origin"]] + [w["trips"][x]["dest"] for x in bk["legs"]]
+            pri.append({"pax_id": p["id"], "name": p["name"], "pnr": bk["pnr"], "tier": p["tier"], "needs": list(p["needs"]),
+                        "declared": list(p.get("declared", [])), "score": score, "why": why, "itinerary": " → ".join(stops),
+                        "issue": issue, "groups": [k for k, test in PRIORITY_GROUPS.items() if test(p)]})
+    pri.sort(key=lambda r: -r["score"])
+    counts = {k: 0 for k in PRIORITY_GROUPS}
+    shown = []
+    for i, row in enumerate(pri):
+        row["rank"] = i + 1
+        # capped for the UI: the top 40 overall and the top 40 of every filter; travellers with pets are always listed
+        if i < 40 or "pets" in row["groups"] or any(counts[k] < 40 for k in row["groups"]):
+            shown.append(row)
+        for k in row["groups"]:
+            counts[k] += 1
+    return {"priority_pax": shown, "priority_count": len(pri), "priority_groups": counts, "pet_count": counts["pets"]}
+
+
 def analyse(twin, event: dict) -> dict:
     world = twin.world
     trips = world["trips"]
@@ -133,19 +170,10 @@ def analyse(twin, event: dict) -> dict:
     pax_ids = set()
     for bid in list(cls["delayed"]) + list(cls["needs"]):
         pax_ids.add(world["bookings"][bid]["pax_id"])
-    pri = []
-    for bid in list(cls["needs"]) + list(cls["delayed"]):
-        bk = world["bookings"][bid]
-        p = world["passengers"][bk["pax_id"]]
-        sc = engine.priority_score(p, bk)
-        if sc >= 30:
-            pri.append({"pax_id": p["id"], "name": p["name"], "pnr": bk["pnr"], "tier": p["tier"], "needs": p["needs"],
-                        "score": sc, "itinerary": " → ".join([trips[bk["legs"][0]]["origin"]] + [trips[x]["dest"] for x in bk["legs"]]),
-                        "issue": cls["needs"][bid][2] if bid in cls["needs"] else f"delayed {round(cls['delayed'][bid])} min"})
-    pri.sort(key=lambda r: -r["score"])
-    pets = [r for r in pri if any(x.startswith("pet_") for x in r["needs"])]
-    # the list is capped for the UI, but travellers with pets are always on it
-    shown = pri[:40] + [r for r in pri[40:] if r in pets]
+    issues = {bid: f"delayed {round(d)} min" for bid, d in cls["delayed"].items()}
+    issues.update({bid: need[2] for bid, need in cls["needs"].items()})
+    twin.impact_issues[event["id"]] = issues
+    priority = priority_fields(twin, issues)
 
     crew_rows = []
     for b in breaches:
@@ -166,7 +194,7 @@ def analyse(twin, event: dict) -> dict:
     impact = {
         "flights_affected": flights, "trains_affected": trains, "pax_affected": len(pax_ids),
         "missed_connections": len(cls["missed"]), "needs_rebooking": len(cls["needs"]),
-        "crew_breaches": crew_rows, "priority_pax": shown, "priority_count": len(pri), "pet_count": len(pets),
+        "crew_breaches": crew_rows, **priority,
         "affected_trips": affected_rows, "cascade": cascade, "direct": direct,
         "max_wave": max([r["wave"] for r in cascade], default=0),
         "baseline": {"kpis": kpi_b, "cost": cost_b, "label": "Reactive baseline (no reserve crew, no proactive rebooking)"},
@@ -174,7 +202,7 @@ def analyse(twin, event: dict) -> dict:
     }
     impact["summary"] = (f"{flights} flights and {trains} trains affected · {len(pax_ids):,} passengers · "
                          f"{len(cls['missed'])} missed connections · {len(crew_rows)} crew duty breaches · "
-                         f"{len(pri)} priority passengers. Reactive baseline cost {inr(kpi_b['direct_cost'])}.")
+                         f"{priority['priority_count']} priority passengers. Reactive baseline cost {inr(kpi_b['direct_cost'])}.")
     bus.trace(AGENT, f"Cascade over {g.number_of_nodes()}-node / {g.number_of_edges()}-edge dependency graph: "
                      f"{len(direct)} direct hits → {len(cascade)} knock-on edges across {impact['max_wave']} waves. "
                      + impact["summary"], disruption_id=event["id"], data={"waves": impact["max_wave"]})

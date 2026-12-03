@@ -25,6 +25,13 @@ class Twin:
                 for lg in b["legs"]:
                     self.booking_idx[lg].append(b["id"])
             self.pnr_idx = {b["pnr"]: b["id"] for b in self.world["bookings"].values()}
+            self.groups = defaultdict(list)           # group id -> booking ids of people travelling together
+            for b in self.world["bookings"].values():
+                if b.get("group"):
+                    self.groups[b["group"]].append(b["id"])
+            self.impact_issues: dict[str, dict] = {}  # disruption_id -> {booking id: issue}, to re-rank priorities
+            self.handoffs: dict[str, dict] = {}       # help desk chats
+            self.handoff_by_pnr: dict[str, str] = {}  # pnr -> latest chat
             self.t0 = time.time()
             self.sim_base = float(parse_hhmm(settings.sim_start))
             self.rate = settings.sim_rate

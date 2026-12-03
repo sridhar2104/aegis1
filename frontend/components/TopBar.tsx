@@ -21,6 +21,8 @@ export function TopBar({ live, onError, onHelp }: { live: any; onError: (e: stri
       onError(e.message || String(e));
     }
   };
+  // a clock shows the minute that has started (no rounding up); the next-day marker is set apart from the time
+  const [time, day] = hhmm(Math.floor(live.simNow)).split("+");
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-ink/92 backdrop-blur">
       <div className="mx-auto max-w-[1680px] px-5 py-3 min-h-16 flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -43,13 +45,16 @@ export function TopBar({ live, onError, onHelp }: { live: any; onError: (e: stri
 
         <div className="ml-auto flex items-center gap-2">
           <div className="flex items-center gap-1 rounded-lg border border-line bg-panel pl-3 pr-1 py-1" title="Simulation clock (IST)">
-            <span className="num text-[20px] text-fg w-[64px]">{hhmm(live.simNow)}</span>
-            <button className="btn btn-ghost !px-2 !py-1" disabled={!canRun} aria-label={live.paused ? "Resume clock" : "Pause clock"} title={canRun ? "Pause or resume (Space)" : "Needs a controller"}
-              onClick={() => run(() => post("/api/clock", { action: live.paused ? "resume" : "pause" }))}>
+            <span className="num text-[20px] text-fg whitespace-nowrap shrink-0">
+              {time}
+              {day && <span className="ml-1 text-[12px] text-dim" title={`${day} day${day === "1" ? "" : "s"} after the start of the simulation`}>+{day}</span>}
+            </span>
+            <button className="btn btn-ghost !px-2 !py-1 shrink-0" disabled={!canRun} aria-label={live.paused ? "Resume clock" : "Pause clock"} title={canRun ? "Pause or resume (Space)" : "Needs a controller"}
+              onClick={() => run(() => live.setClock({ action: live.paused ? "resume" : "pause" }))}>
               {live.paused ? <Play size={15} aria-hidden="true" /> : <Pause size={15} aria-hidden="true" />}
             </button>
             <select aria-label="Clock speed" disabled={!canRun} className="bg-panel text-fg2 text-[13px] pr-1 rounded" value={String(live.rate)}
-              onChange={(e) => run(() => post("/api/clock", { action: "rate", rate: Number(e.target.value) }))}>
+              onChange={(e) => run(() => live.setClock({ action: "rate", rate: Number(e.target.value) }))}>
               {[0, 0.25, 0.5, 1, 2, 4].map((r) => <option key={r} value={String(r)} className="bg-panel">{r}× speed</option>)}
             </select>
           </div>

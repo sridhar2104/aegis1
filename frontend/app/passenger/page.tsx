@@ -1,13 +1,17 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import Waking from "@/components/Waking";
 import { LANG } from "@/lib/format";
 
 export default function PassengerHome() {
   const [pnr, setPnr] = useState("");
-  const [samples, setSamples] = useState<any[]>([]);
+  const [samples, setSamples] = useState<any[] | null>(null);
   useEffect(() => {
-    api("/api/sample-pnrs").then(setSamples).catch(() => {});
+    let retry: any;
+    const load = () => api("/api/sample-pnrs").then(setSamples).catch(() => { retry = setTimeout(load, 3000); });
+    load();
+    return () => clearTimeout(retry);
   }, []);
   return (
     <div className="min-h-screen grid place-items-center px-5 py-10">
@@ -22,7 +26,8 @@ export default function PassengerHome() {
           <input value={pnr} onChange={(e) => setPnr(e.target.value)} placeholder="e.g. K7Q2MD" className="w-full rounded-xl bg-ink border border-line px-4 py-3 text-lg num tracking-widest uppercase" />
           <button className="btn btn-primary w-full !py-3">Continue</button>
         </form>
-        {samples.length > 0 && (
+        {!samples && <Waking loading="Loading demo travellers…" />}
+        {samples && samples.length > 0 && (
           <div className="panel p-4">
             <div className="panel-h mb-2">Demo travellers</div>
             <div className="grid grid-cols-2 gap-2">

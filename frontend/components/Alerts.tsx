@@ -87,7 +87,7 @@ export function ApprovalBanner({ live, onReview }: { live: any; onReview: (did: 
 
 export const SHORTCUTS: [string, string][] = [
   ["A", "Approve the recommended plan for the selected event"],
-  ["1 – 8", "Switch workspace tab"],
+  ["1 – 9", "Switch workspace tab"],
   ["J / K", "Next / previous event"],
   ["/", "Ask AEGIS why"],
   ["Space", "Pause or resume the clock"],

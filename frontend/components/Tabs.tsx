@@ -7,10 +7,13 @@ import { useAuth } from "@/lib/auth";
 import { ModeIcon } from "./icons";
 
 /* ------------------------------------------------------------------ Impact */
+const PRIORITY_FILTERS: [string, string][] = [["", "All"], ["minor", "Minors alone"], ["medical", "Medical"], ["wheelchair", "Wheelchair"], ["pets", "With pets"], ["loyalty", "Loyalty"]];
 export function ImpactPanel({ live, did }: { live: any; did: string | null }) {
   const im = did ? live.impacts[did] : null;
-  const [petsOnly, setPetsOnly] = useState(false);
+  const [group, setGroup] = useState("");
   if (!im) return <div className="text-sm text-dim p-6 text-center">The Impact agent will map the cascade once a disruption is detected.</div>;
+  const rows: any[] = im.priority_pax || [];
+  const shown = group ? rows.filter((p) => p.groups?.includes(group)) : rows.filter((p) => p.rank <= 40);
   const tiles = [
     ["Flights affected", im.flights_affected], ["Trains affected", im.trains_affected], ["Passengers", n(im.pax_affected)],
     ["Missed connections", im.missed_connections], ["Need rebooking", n(im.needs_rebooking)], ["Crew duty breaches", im.crew_breaches?.length],
@@ -68,21 +71,34 @@ export function ImpactPanel({ live, did }: { live: any; did: string | null }) {
             ) : <div className="px-3 pb-3 text-[12px] text-dim">No crew legality issues.</div>}
           </div>
           <div className="rounded-xl border border-line overflow-hidden">
-            <div className="flex items-center justify-between px-3 pt-3 pb-2">
+            <div className="px-3 pt-3 pb-2 space-y-2">
               <div className="panel-h">Priority passengers ({im.priority_count})</div>
-              <button type="button" aria-pressed={petsOnly} onClick={() => setPetsOnly(!petsOnly)}
-                className={`chip border ${petsOnly ? "border-act/60 text-actfg bg-act/10" : "border-line text-dim"}`}>
-                <PawPrint size={12} aria-hidden="true" /> With pets ({im.pet_count ?? 0})
-              </button>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter priority passengers">
+                {PRIORITY_FILTERS.map(([k, label]) => {
+                  const count = k ? im.priority_groups?.[k] ?? 0 : im.priority_count;
+                  return (
+                    <button key={k} type="button" aria-pressed={group === k} disabled={!!k && !count} onClick={() => setGroup(k)}
+                      className={`chip border disabled:opacity-45 ${group === k ? "border-act/60 text-actfg bg-act/10" : "border-line text-dim hover:text-fg"}`}>
+                      {k === "pets" && <PawPrint size={12} aria-hidden="true" />} {label} <span className="num">{n(count)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {shown.length < (group ? im.priority_groups?.[group] ?? 0 : im.priority_count) && <div className="text-[12px] text-dim">Showing the highest {shown.length}.</div>}
             </div>
-            <div className="max-h-48 overflow-auto scroll-thin">
+            <div className="max-h-96 overflow-auto scroll-thin">
               <table className="w-full text-[12px]">
+                <thead className="text-dim sticky top-0 bg-panel"><tr>{["Rank", "Passenger", "Why", "Trip"].map((x) => <th key={x} className="text-left px-3 py-1.5 font-medium">{x}</th>)}</tr></thead>
                 <tbody>
-                  {(im.priority_pax || []).filter((p: any) => !petsOnly || p.needs?.some(isPet)).map((p: any) => (
-                    <tr key={p.pax_id} className="border-t border-line/60">
-                      <td className="px-3 py-1"><div>{p.name}</div><div className="text-dim num">{p.pnr}</div></td>
-                      <td className="px-3">{p.needs?.length ? <span className="chip border border-act/40 text-actfg">{p.needs.map(needLabel).join(", ")}</span> : null} {p.tier !== "none" && <span className="chip border border-caution/40 text-cautionfg">{p.tier}</span>}</td>
-                      <td className="px-3 text-dim">{p.itinerary}<br />{String(p.issue).replace("_", " ")}</td>
+                  {shown.map((p: any) => (
+                    <tr key={p.pax_id} className="border-t border-line/60 align-top">
+                      <td className="px-3 py-1.5 num font-semibold">{p.rank}</td>
+                      <td className="px-3 py-1.5"><div>{p.name}</div><div className="text-dim num">{p.pnr}</div></td>
+                      <td className="px-3 py-1.5">
+                        {(p.why || []).map(([reason, pts]: [string, number]) => <div key={reason}>{reason} <span className="num text-dim">+{pts}</span></div>)}
+                        {p.declared?.length > 0 && <div className="text-cautionfg" title="Added by the traveller, not at booking">Please check: {p.declared.map(needLabel).join(", ")}</div>}
+                      </td>
+                      <td className="px-3 py-1.5 text-dim">{p.itinerary}<br />{needLabel(String(p.issue))}</td>
                     </tr>
                   ))}
                 </tbody>

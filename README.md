@@ -89,6 +89,13 @@ confidence = 0.35·constraint_satisfaction   (unresolved crew breaches, overnigh
 
 Re-accommodation engine: priority-ordered (special assistance → pets → premium → connecting) and capacity-constrained. Options
 are direct, 1-stop via hub, **air→rail**, **interline partner seats**, or a protected next-morning departure with hotel.
+**Pet-safe:** each trip has a limited number of pet places by vehicle type (`PET_LIMIT` in `seed.py`, illustrative). Travellers with
+a pet are only moved to, or offered, trips with a free place, and never to a partner airline.
+**Families:** travellers linked by a `group` in `seed.py` (2–4 people on the same trips, each with their own PNR) are rebooked as one
+party at the priority of their highest-ranked member. One of them can choose for everyone; a refund only covers the person who asks.
+
+**Traveller self-service** also covers special needs (wheelchair, medical, pet: priority changes at once and staff see "please check")
+and **Talk to a person**, which hands the chat to the **Help desk** tab, where a controller replies (`agents/helpdesk.py`).
 
 ### Cost model (₹, illustrative, see `engine.COST`)
 Meals for delays over 2 h, hotels for overnight strandings, rebooking handling, goodwill on planned cancellations,

@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, WS_URL } from "./api";
+import { api, post, WS_URL } from "./api";
 
 export type Live = ReturnType<typeof useLive>;
 
@@ -24,8 +24,18 @@ export function useLive() {
   const [selfService, setSelfService] = useState<any[]>([]);
   const [lastExec, setLastExec] = useState<any>(null);
   const [liveDelivery, setLiveDelivery] = useState<any>(null);
+  const [handoffs, setHandoffs] = useState<{ open: number }>({ open: 0 }); // new object on every help desk change
   const simRef = useRef({ base: 0, at: 0, rate: 0.5, paused: false });
   const wsRef = useRef<WebSocket | null>(null);
+
+  // the server answers every clock command with the new clock: show it at once instead of on the next tick
+  const setClock = useCallback(async (body: { action: string; rate?: number }) => {
+    const c = await post("/api/clock", body);
+    simRef.current = { base: c.sim_now, at: Date.now(), rate: c.rate, paused: c.paused };
+    setSimNow(c.sim_now);
+    setRate(c.rate);
+    setPaused(c.paused);
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -36,6 +46,7 @@ export function useLive() {
       setWeather(s.weather);
       setRate(s.rate);
       setPaused(s.paused);
+      setHandoffs({ open: s.handoffs_open || 0 });
       simRef.current = { base: s.sim_now, at: Date.now(), rate: s.rate, paused: s.paused };
       setDisruptions((prev) => {
         const next: Record<string, any> = {};
@@ -122,6 +133,13 @@ export function useLive() {
             setImpacts((x) => ({ ...x, [p.disruption_id]: p }));
             refresh();
             break;
+          case "impact_priority":
+            // a traveller added a special need: only the ranking changed
+            setImpacts((x) => (x[p.disruption_id] ? { ...x, [p.disruption_id]: { ...x[p.disruption_id], ...p } } : x));
+            break;
+          case "handoff":
+            setHandoffs({ open: p.open });
+            break;
           case "plans":
             setPlans((x) => ({ ...x, [p.disruption_id]: p }));
             break;
@@ -174,6 +192,6 @@ export function useLive() {
 
   return {
     snap, connected, traces, disruptions, impacts, plans, workOrders, notifStats, assetHist, assets, weather,
-    kpis, simNow, rate, paused, approvalFlag, selfService, lastExec, liveDelivery, refresh, setPlans,
+    kpis, simNow, rate, paused, approvalFlag, selfService, lastExec, liveDelivery, handoffs, refresh, setClock, setPlans,
   };
 }

@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import auth, delivery
 from . import graph as graph_mod
-from .agents import critic, crowd, passenger, replanner, sentinel
+from .agents import critic, crowd, helpdesk, passenger, replanner, sentinel
 from .bus import bus
 from .config import settings
 from .db import get_db
@@ -166,6 +166,7 @@ def state():
     snap = twin.snapshot()
     snap["llm"] = llm.status()
     snap["orchestrator"] = graph_mod.get_orchestrator().kind
+    snap["handoffs_open"] = helpdesk.open_count(twin)
     snap["traces"] = list(bus.traces)[-150:]
     return snap
 
@@ -446,7 +447,79 @@ def passenger_choice(pnr: str, body: dict = Body(...)):
     try:
         return passenger.choose(twin, pnr, body)
     except ValueError as e:
+        _refused(e)
+
+
+def _refused(e: ValueError):
+    """409 with a code the traveller page can translate."""
+    raise HTTPException(409, {"code": getattr(e, "code", None), "message": str(e)})
+
+
+@app.post("/api/passengers/{pnr}/needs")
+def passenger_needs(pnr: str, body: dict = Body(...)):
+    """body: {need: wheelchair|medical|pet_in_cabin|pet_in_hold, on: bool}. Self-declared; staff check it at the airport."""
+    if pnr.upper() not in twin.pnr_idx:
+        _404("PNR")
+    try:
+        return passenger.declare_need(twin, pnr, str(body.get("need")), bool(body.get("on", True)))
+    except ValueError as e:
+        _refused(e)
+
+
+# ----------------------------------------------------------------------------- help desk (talk to a person)
+
+@app.get("/api/passengers/{pnr}/handoff")
+def handoff_view(pnr: str):
+    if pnr.upper() not in twin.pnr_idx:
+        _404("PNR")
+    return helpdesk.current(twin, pnr)
+
+
+@app.post("/api/passengers/{pnr}/handoff")
+def handoff_start(pnr: str, body: dict = Body(...)):
+    """body: {lang, chat: [{who: me|bot, text}]}. Hands the chat with the assistant over to a person."""
+    if pnr.upper() not in twin.pnr_idx:
+        _404("PNR")
+    return helpdesk.start(twin, pnr, body.get("lang"), body.get("chat"))
+
+
+@app.post("/api/passengers/{pnr}/handoff/message")
+def handoff_message(pnr: str, body: dict = Body(...)):
+    if pnr.upper() not in twin.pnr_idx:
+        _404("PNR")
+    try:
+        return helpdesk.traveller_message(twin, pnr, body.get("text"))
+    except ValueError as e:
+        _refused(e)
+
+
+@app.post("/api/passengers/{pnr}/handoff/close")
+def handoff_leave(pnr: str):
+    h = helpdesk.current(twin, pnr)
+    if not h:
+        _404("Chat")
+    helpdesk.close(twin, h["id"], "traveller", f"passenger:{pnr.upper()}")
+    return helpdesk.current(twin, pnr)
+
+
+@app.get("/api/handoffs")
+def handoffs(_user: dict = Depends(auth.require("viewer"))):
+    return helpdesk.queue(twin)
+
+
+@app.post("/api/handoffs/{hid}/{action}")
+def handoff_act(hid: str, action: str, body: dict = Body(default={}), user: dict = Depends(auth.require("controller"))):
+    """action: reply (body: {text}) or close."""
+    if hid not in twin.handoffs or action not in ("reply", "close"):
+        _404("Chat")
+    try:
+        if action == "reply":
+            helpdesk.reply(twin, hid, body.get("text"), user["name"], f"human:{auth.actor(user)}")
+        else:
+            helpdesk.close(twin, hid, "staff", f"human:{auth.actor(user)}")
+    except ValueError as e:
         raise HTTPException(409, str(e))
+    return helpdesk.queue(twin)
 
 
 @app.post("/api/assistant")

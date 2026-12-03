@@ -78,3 +78,15 @@ def test_me_lists_demo_accounts_without_passwords(client):
     assert me["auth_enabled"] is True and me["user"] is None
     assert {u["role"] for u in me["demo_users"]} == {"viewer", "controller", "supervisor"}
     assert all("password" not in u for u in me["demo_users"])
+
+
+def test_help_desk_needs_sign_in(client):
+    pnr = client.get("/api/sample-pnrs").json()[0]["pnr"]
+    h = client.post(f"/api/passengers/{pnr}/handoff", json={"lang": "en", "chat": []}).json()
+    assert client.get("/api/handoffs").status_code == 401
+    url = f"/api/handoffs/{h['id']}/reply"
+    assert client.post(url, json={"text": "hi"}).status_code == 401
+    assert client.post(url, json={"text": "hi"}, headers=_token(client, "viewer")).status_code == 403
+    assert client.post(url, json={"text": "hi"}, headers=_token(client, "controller")).json()[0]["messages"][-1]["text"] == "hi"
+    r = client.post(f"/api/passengers/{pnr}/needs", json={"need": "unaccompanied_minor", "on": True})
+    assert r.status_code == 409 and r.json()["detail"]["message"]

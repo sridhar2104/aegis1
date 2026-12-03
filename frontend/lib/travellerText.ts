@@ -1,0 +1,171 @@
+// Every text on the traveller page, in the six supported languages.
+const UI: Record<string, Record<string, string>> = {
+  en: { hello: "Hello", trip: "Your trip", original: "Originally booked", now: "Current itinerary", options: "Other options", accept: "Accept this plan", refund: "Full refund", choose: "Choose", ask: "Ask our assistant", speak: "Tap to speak", seats: "seats", via: "via", msgs: "Messages", confirmed: "Confirmed",
+        listen: "Listen", stop: "Stop", delayed: "delayed", on_time: "on time", cancelled: "cancelled", refundReq: "Refund requested", placeholder: "Type your question…", tomorrow: "Tomorrow · hotel & meals included", noChange: "Your trip is on time. No change needed.",
+        mute: "Mute voice replies", unmute: "Turn voice replies on", typing: "Assistant is typing…", petOk: "Pet place available", petSet: "Your pet's place is confirmed" },
+  hi: { hello: "नमस्ते", trip: "आपकी यात्रा", original: "मूल बुकिंग", now: "वर्तमान यात्रा", options: "अन्य विकल्प", accept: "यह योजना स्वीकार करें", refund: "पूरा रिफ़ंड", choose: "चुनें", ask: "सहायक से पूछें", speak: "बोलने के लिए दबाएँ", seats: "सीटें", via: "होकर", msgs: "संदेश", confirmed: "पक्का",
+        listen: "सुनें", stop: "रोकें", delayed: "विलंबित", on_time: "समय पर", cancelled: "रद्द", refundReq: "रिफ़ंड का अनुरोध किया गया", placeholder: "अपना सवाल लिखें…", tomorrow: "कल · होटल और भोजन शामिल", noChange: "आपकी यात्रा समय पर है। कोई बदलाव ज़रूरी नहीं।",
+        mute: "आवाज़ में जवाब बंद करें", unmute: "आवाज़ में जवाब चालू करें", typing: "सहायक जवाब लिख रहा है…", petOk: "पालतू के लिए जगह है", petSet: "आपके पालतू जानवर की जगह पक्की है" },
+  ta: { hello: "வணக்கம்", trip: "உங்கள் பயணம்", original: "முதல் முன்பதிவு", now: "தற்போதைய பயணம்", options: "மற்ற விருப்பங்கள்", accept: "இந்தத் திட்டத்தை ஏற்கவும்", refund: "முழுப் பணம் திருப்பு", choose: "தேர்வு", ask: "உதவியாளரிடம் கேளுங்கள்", speak: "பேச அழுத்தவும்", seats: "இருக்கைகள்", via: "வழியாக", msgs: "செய்திகள்", confirmed: "உறுதி",
+        listen: "கேளுங்கள்", stop: "நிறுத்து", delayed: "தாமதம்", on_time: "சரியான நேரம்", cancelled: "ரத்து", refundReq: "பணம் திருப்பக் கோரப்பட்டது", placeholder: "உங்கள் கேள்வியை எழுதுங்கள்…", tomorrow: "நாளை · ஹோட்டல் மற்றும் உணவு உட்பட", noChange: "உங்கள் பயணம் சரியான நேரத்தில் உள்ளது. மாற்றம் தேவையில்லை.",
+        mute: "குரல் பதில்களை நிறுத்து", unmute: "குரல் பதில்களை இயக்கு", typing: "உதவியாளர் பதிலளிக்கிறார்…", petOk: "செல்லப்பிராணிக்கு இடம் உண்டு", petSet: "உங்கள் செல்லப்பிராணியின் இடம் உறுதி" },
+  te: { hello: "నమస్కారం", trip: "మీ ప్రయాణం", original: "అసలు బుకింగ్", now: "ప్రస్తుత ప్రయాణం", options: "ఇతర ఎంపికలు", accept: "ఈ ప్రణాళికను అంగీకరించండి", refund: "పూర్తి రీఫండ్", choose: "ఎంచుకోండి", ask: "సహాయకుడిని అడగండి", speak: "మాట్లాడటానికి నొక్కండి", seats: "సీట్లు", via: "మీదుగా", msgs: "సందేశాలు", confirmed: "ఖరారైంది",
+        listen: "వినండి", stop: "ఆపు", delayed: "ఆలస్యం", on_time: "సమయానికి", cancelled: "రద్దు", refundReq: "రీఫండ్ అభ్యర్థించారు", placeholder: "మీ ప్రశ్న రాయండి…", tomorrow: "రేపు · హోటల్ మరియు భోజనం సహా", noChange: "మీ ప్రయాణం సమయానికి ఉంది. ఎలాంటి మార్పు అవసరం లేదు.",
+        mute: "వాయిస్ సమాధానాలు ఆపు", unmute: "వాయిస్ సమాధానాలు ప్రారంభించు", typing: "సహాయకుడు సమాధానం రాస్తున్నాడు…", petOk: "పెంపుడు జంతువుకు స్థలం ఉంది", petSet: "మీ పెంపుడు జంతువు స్థలం ఖరారైంది" },
+  bn: { hello: "নমস্কার", trip: "আপনার যাত্রা", original: "মূল বুকিং", now: "বর্তমান যাত্রা", options: "অন্যান্য বিকল্প", accept: "এই পরিকল্পনা গ্রহণ করুন", refund: "সম্পূর্ণ রিফান্ড", choose: "বেছে নিন", ask: "সহায়কের কাছে জানতে চান", speak: "বলতে চাপুন", seats: "আসন", via: "হয়ে", msgs: "বার্তা", confirmed: "নিশ্চিত",
+        listen: "শুনুন", stop: "থামান", delayed: "বিলম্বিত", on_time: "সময়মতো", cancelled: "বাতিল", refundReq: "রিফান্ডের অনুরোধ করা হয়েছে", placeholder: "আপনার প্রশ্ন লিখুন…", tomorrow: "আগামীকাল · হোটেল ও খাবার সহ", noChange: "আপনার যাত্রা সময়মতো আছে। কোনো পরিবর্তনের দরকার নেই।",
+        mute: "ভয়েস উত্তর বন্ধ করুন", unmute: "ভয়েস উত্তর চালু করুন", typing: "সহায়ক উত্তর লিখছে…", petOk: "পোষা প্রাণীর জায়গা আছে", petSet: "আপনার পোষা প্রাণীর জায়গা নিশ্চিত" },
+  mr: { hello: "नमस्कार", trip: "तुमचा प्रवास", original: "मूळ बुकिंग", now: "सध्याचा प्रवास", options: "इतर पर्याय", accept: "ही योजना स्वीकारा", refund: "पूर्ण परतावा", choose: "निवडा", ask: "सहाय्यकाला विचारा", speak: "बोलण्यासाठी दाबा", seats: "जागा", via: "मार्गे", msgs: "संदेश", confirmed: "निश्चित",
+        listen: "ऐका", stop: "थांबवा", delayed: "उशीर", on_time: "वेळेवर", cancelled: "रद्द", refundReq: "परताव्याची विनंती केली", placeholder: "तुमचा प्रश्न लिहा…", tomorrow: "उद्या · हॉटेल व जेवण समाविष्ट", noChange: "तुमचा प्रवास वेळेवर आहे. कोणताही बदल आवश्यक नाही.",
+        mute: "आवाजी उत्तरे बंद करा", unmute: "आवाजी उत्तरे सुरू करा", typing: "सहाय्यक उत्तर लिहित आहे…", petOk: "पाळीव प्राण्यासाठी जागा आहे", petSet: "तुमच्या पाळीव प्राण्याची जागा निश्चित आहे" },
+};
+// quick questions per language (their keywords are understood by the assistant even without Gemini)
+export const CHIPS: Record<string, string[]> = {
+  en: ["When do I leave?", "Any train option?", "I want a refund", "Do I get a hotel?", "Can my pet travel with me?"],
+  hi: ["मेरी फ्लाइट कब है?", "कोई ट्रेन विकल्प?", "मुझे रिफंड चाहिए", "होटल मिलेगा?", "क्या मेरा पालतू साथ जा सकता है?"],
+  ta: ["நான் எப்போது புறப்படுவேன்?", "ரயில் விருப்பம் உண்டா?", "பணம் திரும்ப வேண்டும்", "ஹோட்டல் கிடைக்குமா?", "என் செல்லப்பிராணி வரலாமா?"],
+  te: ["నేను ఎప్పుడు బయలుదేరుతాను?", "రైలు ఎంపిక ఉందా?", "నాకు రీఫండ్ కావాలి", "హోటల్ లభిస్తుందా?", "నా పెంపుడు జంతువు రావచ్చా?"],
+  bn: ["আমি কখন রওনা দেব?", "কোনো ট্রেনের বিকল্প আছে?", "আমি রিফান্ড চাই", "হোটেল পাব?", "আমার পোষা প্রাণী যেতে পারবে?"],
+  mr: ["मी कधी निघणार?", "ट्रेनचा पर्याय आहे का?", "मला परतावा हवा आहे", "हॉटेल मिळेल का?", "माझा पाळीव प्राणी येऊ शकतो का?"],
+};
+
+// everything else on the page: labels, errors, microphone hints. {…} is filled in with fill()
+const MORE: Record<string, Record<string, string>> = {
+  en: {
+    light: "Light", dark: "Dark",
+    business: "Business", economy: "Economy", chair: "Chair car", silver: "Silver", gold: "Gold", platinum: "Platinum", trainWord: "train",
+    wheelchair: "Wheelchair", medical: "Medical need", unaccompanied_minor: "Child travelling alone", pet_in_cabin: "Pet in cabin", pet_in_hold: "Pet in hold",
+    nextDayConf: "confirmed (next day)", partnerConf: "partner airline", recovery: "recovery flight", accepted: "original plan accepted",
+    loading: "Loading your trip…", waking: "Waking up the server. The first visit can take up to a minute. This page opens by itself.", seconds: "{n} s",
+    notFound: "We can't find this booking reference.", tryOther: "Try another PNR",
+    errNet: "No connection to the server.", errGeneric: "Something went wrong. Please try again.",
+    option_gone: "That option has just been taken. Please choose another.", no_pet_place: "There is no free pet place on your current trip. Please talk to a person.",
+    one_pet: "There is already a pet on this booking.", no_trip: "This booking is being refunded.", need_booked: "This was added when you booked. Please talk to a person to change it.",
+    micBlocked: "The microphone is blocked. Allow it for this site in the address bar, then tap the microphone again.", micNone: "No microphone found. Please type your question.",
+    micBusy: "Another app is using the microphone. Close it and try again.", micUnavail: "The microphone isn't available. Please type your question.",
+    micThinking: "Understanding what you said…", micMissed: "I didn't catch that. Tap the microphone and speak a little closer.", micFail: "I couldn't understand the recording. Please type your question.",
+    micRecording: "Recording. Tap the microphone when you finish (12 seconds at most).", micListening: "Listening… speak now. Tap the microphone to stop.",
+    micSilent: "I didn't hear anything. Tap the microphone and speak straight away.", micStop: "Stop listening", voiceFail: "This message can't be read aloud right now. Check the internet connection.",
+    before: "Before", after: "Now", sameArr: "Arrives as planned", laterArr: "Arrives {d} later", earlierArr: "Arrives {d} earlier", hm: "{h} h {m} min", h: "{h} h", m: "{m} min",
+    needsTitle: "Special needs", needsHint: "Tell us what you need and we'll look after you first. Staff will check this at the airport.", added: "added by you",
+    withYou: "Travelling with", together: "Choose for all {n} of us", togetherHint: "These options have room for everyone. A refund is only for you.",
+    talk: "Talk to a person", talkWait: "A staff member can see this chat and will reply here.", talkEnd: "Back to the assistant", talkClosed: "The staff member has ended the chat. The assistant is back.", staff: "Staff",
+  },
+  hi: {
+    light: "लाइट", dark: "डार्क",
+    business: "बिज़नेस", economy: "इकोनॉमी", chair: "चेयर कार", silver: "सिल्वर", gold: "गोल्ड", platinum: "प्लैटिनम", trainWord: "ट्रेन",
+    wheelchair: "व्हीलचेयर", medical: "चिकित्सा ज़रूरत", unaccompanied_minor: "अकेला यात्रा कर रहा बच्चा", pet_in_cabin: "केबिन में पालतू", pet_in_hold: "होल्ड में पालतू",
+    nextDayConf: "पक्का (अगले दिन)", partnerConf: "साझेदार एयरलाइन", recovery: "विशेष उड़ान", accepted: "योजना स्वीकार की गई",
+    loading: "आपकी यात्रा खुल रही है…", waking: "सर्वर चालू हो रहा है। पहली बार में एक मिनट तक लग सकता है। यह पेज अपने आप खुल जाएगा।", seconds: "{n} सेकंड",
+    notFound: "यह बुकिंग नंबर नहीं मिला।", tryOther: "दूसरा PNR आज़माएँ",
+    errNet: "सर्वर से संपर्क नहीं है।", errGeneric: "कुछ गड़बड़ हो गई। कृपया फिर कोशिश करें।",
+    option_gone: "यह विकल्प अभी-अभी भर गया। कृपया दूसरा चुनें।", no_pet_place: "आपकी वर्तमान यात्रा में पालतू के लिए जगह खाली नहीं है। कृपया किसी व्यक्ति से बात करें।",
+    one_pet: "इस बुकिंग में पहले से एक पालतू है।", no_trip: "इस बुकिंग का रिफ़ंड हो रहा है।", need_booked: "यह बुकिंग के समय जोड़ा गया था। बदलने के लिए किसी व्यक्ति से बात करें।",
+    micBlocked: "माइक्रोफ़ोन बंद है। एड्रेस बार में इस साइट को अनुमति दें, फिर माइक्रोफ़ोन दबाएँ।", micNone: "माइक्रोफ़ोन नहीं मिला। कृपया अपना सवाल लिखें।",
+    micBusy: "कोई दूसरा ऐप माइक्रोफ़ोन इस्तेमाल कर रहा है। उसे बंद करके फिर कोशिश करें।", micUnavail: "माइक्रोफ़ोन उपलब्ध नहीं है। कृपया अपना सवाल लिखें।",
+    micThinking: "आपकी बात समझी जा रही है…", micMissed: "समझ नहीं आया। माइक्रोफ़ोन दबाकर थोड़ा पास से बोलें।", micFail: "रिकॉर्डिंग समझ नहीं आई। कृपया अपना सवाल लिखें।",
+    micRecording: "रिकॉर्डिंग चल रही है। बोलने के बाद माइक्रोफ़ोन दबाएँ (अधिकतम 12 सेकंड)।", micListening: "सुन रहा है… अब बोलें। रोकने के लिए माइक्रोफ़ोन दबाएँ।",
+    micSilent: "कुछ सुनाई नहीं दिया। माइक्रोफ़ोन दबाकर तुरंत बोलें।", micStop: "सुनना बंद करें", voiceFail: "यह संदेश अभी पढ़कर नहीं सुनाया जा सकता। इंटरनेट जाँचें।",
+    before: "पहले", after: "अब", sameArr: "तय समय पर पहुँचेंगे", laterArr: "{d} देर से पहुँचेंगे", earlierArr: "{d} पहले पहुँचेंगे", hm: "{h} घंटे {m} मिनट", h: "{h} घंटे", m: "{m} मिनट",
+    needsTitle: "विशेष ज़रूरतें", needsHint: "अपनी ज़रूरत बताएँ, हम पहले आपका ध्यान रखेंगे। कर्मचारी हवाई अड्डे पर इसकी जाँच करेंगे।", added: "आपने जोड़ा",
+    withYou: "साथ यात्रा कर रहे हैं", together: "हम सभी {n} लोगों के लिए चुनें", togetherHint: "इन विकल्पों में सबके लिए जगह है। रिफ़ंड केवल आपके लिए है।",
+    talk: "किसी व्यक्ति से बात करें", talkWait: "एक कर्मचारी यह चैट देख सकता है और यहीं जवाब देगा।", talkEnd: "सहायक पर लौटें", talkClosed: "कर्मचारी ने चैट समाप्त कर दी है। अब सहायक जवाब देगा।", staff: "कर्मचारी",
+  },
+  ta: {
+    light: "வெளிச்சம்", dark: "இருள்",
+    business: "பிசினஸ்", economy: "எகானமி", chair: "சேர் கார்", silver: "சில்வர்", gold: "கோல்டு", platinum: "பிளாட்டினம்", trainWord: "ரயில்",
+    wheelchair: "சக்கர நாற்காலி", medical: "மருத்துவத் தேவை", unaccompanied_minor: "தனியாகப் பயணிக்கும் குழந்தை", pet_in_cabin: "கேபினில் செல்லப்பிராணி", pet_in_hold: "சரக்குப் பகுதியில் செல்லப்பிராணி",
+    nextDayConf: "உறுதி (அடுத்த நாள்)", partnerConf: "கூட்டாளி விமானம்", recovery: "சிறப்பு விமானம்", accepted: "திட்டம் ஏற்கப்பட்டது",
+    loading: "உங்கள் பயணம் திறக்கிறது…", waking: "சேவையகம் தொடங்குகிறது. முதல் முறை ஒரு நிமிடம் வரை ஆகலாம். இந்தப் பக்கம் தானாகவே திறக்கும்.", seconds: "{n} வினாடி",
+    notFound: "இந்த முன்பதிவு எண் கிடைக்கவில்லை.", tryOther: "வேறு PNR முயலவும்",
+    errNet: "சேவையகத்துடன் இணைப்பு இல்லை.", errGeneric: "ஏதோ தவறு நடந்தது. மீண்டும் முயலவும்.",
+    option_gone: "அந்த விருப்பம் இப்போது நிரம்பிவிட்டது. வேறொன்றைத் தேர்ந்தெடுக்கவும்.", no_pet_place: "தற்போதைய பயணத்தில் செல்லப்பிராணிக்கு இடம் இல்லை. ஒருவரிடம் பேசுங்கள்.",
+    one_pet: "இந்த முன்பதிவில் ஏற்கெனவே செல்லப்பிராணி உள்ளது.", no_trip: "இந்த முன்பதிவுக்குப் பணம் திருப்பப்படுகிறது.", need_booked: "இது முன்பதிவின்போது சேர்க்கப்பட்டது. மாற்ற ஒருவரிடம் பேசுங்கள்.",
+    micBlocked: "மைக்ரோஃபோன் தடுக்கப்பட்டுள்ளது. முகவரிப் பட்டியில் அனுமதித்து, மீண்டும் அழுத்தவும்.", micNone: "மைக்ரோஃபோன் இல்லை. உங்கள் கேள்வியை எழுதுங்கள்.",
+    micBusy: "வேறொரு செயலி மைக்ரோஃபோனைப் பயன்படுத்துகிறது. அதை மூடிவிட்டு முயலவும்.", micUnavail: "மைக்ரோஃபோன் கிடைக்கவில்லை. உங்கள் கேள்வியை எழுதுங்கள்.",
+    micThinking: "நீங்கள் சொன்னது புரிந்துகொள்ளப்படுகிறது…", micMissed: "புரியவில்லை. மைக்ரோஃபோனை அழுத்தி அருகில் பேசுங்கள்.", micFail: "பதிவு புரியவில்லை. உங்கள் கேள்வியை எழுதுங்கள்.",
+    micRecording: "பதிவாகிறது. முடித்ததும் மைக்ரோஃபோனை அழுத்தவும் (அதிகபட்சம் 12 வினாடி).", micListening: "கேட்கிறது… இப்போது பேசுங்கள். நிறுத்த மைக்ரோஃபோனை அழுத்தவும்.",
+    micSilent: "எதுவும் கேட்கவில்லை. மைக்ரோஃபோனை அழுத்தி உடனே பேசுங்கள்.", micStop: "கேட்பதை நிறுத்து", voiceFail: "இந்தச் செய்தியை இப்போது வாசிக்க முடியவில்லை. இணைய இணைப்பைச் சரிபார்க்கவும்.",
+    before: "முன்பு", after: "இப்போது", sameArr: "திட்டமிட்டபடி வருகை", laterArr: "{d} தாமதமாக வருகை", earlierArr: "{d} முன்னதாக வருகை", hm: "{h} மணி {m} நிமிடம்", h: "{h} மணி", m: "{m} நிமிடம்",
+    needsTitle: "சிறப்புத் தேவைகள்", needsHint: "உங்கள் தேவையைச் சொல்லுங்கள்; உங்களை முதலில் கவனிப்போம். ஊழியர்கள் விமான நிலையத்தில் சரிபார்ப்பார்கள்.", added: "நீங்கள் சேர்த்தது",
+    withYou: "உடன் பயணிப்பவர்கள்", together: "எங்கள் {n} பேருக்கும் தேர்ந்தெடு", togetherHint: "இந்த விருப்பங்களில் அனைவருக்கும் இடம் உண்டு. பணம் திருப்புதல் உங்களுக்கு மட்டும்.",
+    talk: "ஒருவரிடம் பேசுங்கள்", talkWait: "ஊழியர் ஒருவர் இந்த உரையாடலைப் பார்த்து இங்கே பதிலளிப்பார்.", talkEnd: "உதவியாளருக்குத் திரும்பு", talkClosed: "ஊழியர் உரையாடலை முடித்துவிட்டார். இனி உதவியாளர் பதிலளிப்பார்.", staff: "ஊழியர்",
+  },
+  te: {
+    light: "లైట్", dark: "డార్క్",
+    business: "బిజినెస్", economy: "ఎకానమీ", chair: "చైర్ కార్", silver: "సిల్వర్", gold: "గోల్డ్", platinum: "ప్లాటినం", trainWord: "రైలు",
+    wheelchair: "వీల్‌చైర్", medical: "వైద్య అవసరం", unaccompanied_minor: "ఒంటరిగా ప్రయాణించే చిన్నారి", pet_in_cabin: "క్యాబిన్‌లో పెంపుడు జంతువు", pet_in_hold: "హోల్డ్‌లో పెంపుడు జంతువు",
+    nextDayConf: "ఖరారు (మరుసటి రోజు)", partnerConf: "భాగస్వామి ఎయిర్‌లైన్", recovery: "ప్రత్యేక విమానం", accepted: "ప్రణాళిక అంగీకరించారు",
+    loading: "మీ ప్రయాణం తెరుచుకుంటోంది…", waking: "సర్వర్ ప్రారంభమవుతోంది. మొదటిసారి ఒక నిమిషం వరకు పట్టవచ్చు. ఈ పేజీ దానంతటదే తెరుచుకుంటుంది.", seconds: "{n} సెకన్లు",
+    notFound: "ఈ బుకింగ్ నంబర్ కనబడలేదు.", tryOther: "మరో PNR ప్రయత్నించండి",
+    errNet: "సర్వర్‌తో కనెక్షన్ లేదు.", errGeneric: "ఏదో తప్పు జరిగింది. దయచేసి మళ్లీ ప్రయత్నించండి.",
+    option_gone: "ఆ ఎంపిక ఇప్పుడే నిండిపోయింది. మరొకటి ఎంచుకోండి.", no_pet_place: "మీ ప్రస్తుత ప్రయాణంలో పెంపుడు జంతువుకు స్థలం లేదు. దయచేసి ఒక వ్యక్తితో మాట్లాడండి.",
+    one_pet: "ఈ బుకింగ్‌లో ఇప్పటికే పెంపుడు జంతువు ఉంది.", no_trip: "ఈ బుకింగ్‌కు రీఫండ్ జరుగుతోంది.", need_booked: "ఇది బుకింగ్ సమయంలో చేర్చారు. మార్చడానికి ఒక వ్యక్తితో మాట్లాడండి.",
+    micBlocked: "మైక్రోఫోన్ బ్లాక్ అయింది. అడ్రస్ బార్‌లో అనుమతించి, మళ్లీ నొక్కండి.", micNone: "మైక్రోఫోన్ కనబడలేదు. మీ ప్రశ్న రాయండి.",
+    micBusy: "మరో యాప్ మైక్రోఫోన్ వాడుతోంది. దాన్ని మూసి మళ్లీ ప్రయత్నించండి.", micUnavail: "మైక్రోఫోన్ అందుబాటులో లేదు. మీ ప్రశ్న రాయండి.",
+    micThinking: "మీరు చెప్పింది అర్థం చేసుకుంటోంది…", micMissed: "అర్థం కాలేదు. మైక్రోఫోన్ నొక్కి కొంచెం దగ్గరగా మాట్లాడండి.", micFail: "రికార్డింగ్ అర్థం కాలేదు. మీ ప్రశ్న రాయండి.",
+    micRecording: "రికార్డ్ అవుతోంది. పూర్తయ్యాక మైక్రోఫోన్ నొక్కండి (గరిష్ఠంగా 12 సెకన్లు).", micListening: "వింటోంది… ఇప్పుడు మాట్లాడండి. ఆపడానికి మైక్రోఫోన్ నొక్కండి.",
+    micSilent: "ఏమీ వినబడలేదు. మైక్రోఫోన్ నొక్కి వెంటనే మాట్లాడండి.", micStop: "వినడం ఆపు", voiceFail: "ఈ సందేశాన్ని ఇప్పుడు చదివి వినిపించలేము. ఇంటర్నెట్ చూసుకోండి.",
+    before: "ముందు", after: "ఇప్పుడు", sameArr: "అనుకున్న సమయానికి చేరుకుంటారు", laterArr: "{d} ఆలస్యంగా చేరుకుంటారు", earlierArr: "{d} ముందుగా చేరుకుంటారు", hm: "{h} గం {m} నిమి", h: "{h} గం", m: "{m} నిమి",
+    needsTitle: "ప్రత్యేక అవసరాలు", needsHint: "మీ అవసరం చెప్పండి, ముందుగా మిమ్మల్ని చూసుకుంటాము. సిబ్బంది విమానాశ్రయంలో దీన్ని పరిశీలిస్తారు.", added: "మీరు చేర్చారు",
+    withYou: "కలిసి ప్రయాణిస్తున్నవారు", together: "మా {n} మందికీ ఎంచుకోండి", togetherHint: "ఈ ఎంపికల్లో అందరికీ స్థలం ఉంది. రీఫండ్ మీకు మాత్రమే.",
+    talk: "ఒక వ్యక్తితో మాట్లాడండి", talkWait: "సిబ్బంది ఈ చాట్‌ను చూసి ఇక్కడే సమాధానం ఇస్తారు.", talkEnd: "సహాయకుడికి తిరిగి వెళ్లండి", talkClosed: "సిబ్బంది చాట్ ముగించారు. ఇప్పుడు సహాయకుడు సమాధానం ఇస్తాడు.", staff: "సిబ్బంది",
+  },
+  bn: {
+    light: "লাইট", dark: "ডার্ক",
+    business: "বিজনেস", economy: "ইকোনমি", chair: "চেয়ার কার", silver: "সিলভার", gold: "গোল্ড", platinum: "প্ল্যাটিনাম", trainWord: "ট্রেন",
+    wheelchair: "হুইলচেয়ার", medical: "চিকিৎসার প্রয়োজন", unaccompanied_minor: "একা যাত্রা করা শিশু", pet_in_cabin: "কেবিনে পোষা প্রাণী", pet_in_hold: "হোল্ডে পোষা প্রাণী",
+    nextDayConf: "নিশ্চিত (পরের দিন)", partnerConf: "সহযোগী এয়ারলাইন", recovery: "বিশেষ ফ্লাইট", accepted: "পরিকল্পনা গ্রহণ করা হয়েছে",
+    loading: "আপনার যাত্রা খোলা হচ্ছে…", waking: "সার্ভার চালু হচ্ছে। প্রথমবার এক মিনিট পর্যন্ত লাগতে পারে। পেজটি নিজেই খুলে যাবে।", seconds: "{n} সেকেন্ড",
+    notFound: "এই বুকিং নম্বর পাওয়া যায়নি।", tryOther: "অন্য PNR দিন",
+    errNet: "সার্ভারের সঙ্গে সংযোগ নেই।", errGeneric: "কিছু ভুল হয়েছে। আবার চেষ্টা করুন।",
+    option_gone: "ওই বিকল্পটি এইমাত্র ভরে গেছে। অন্যটি বেছে নিন।", no_pet_place: "আপনার বর্তমান যাত্রায় পোষা প্রাণীর জায়গা খালি নেই। একজনের সঙ্গে কথা বলুন।",
+    one_pet: "এই বুকিংয়ে ইতিমধ্যে একটি পোষা প্রাণী আছে।", no_trip: "এই বুকিংয়ের টাকা ফেরত দেওয়া হচ্ছে।", need_booked: "এটি বুকিংয়ের সময় যোগ করা হয়েছিল। বদলাতে একজনের সঙ্গে কথা বলুন।",
+    micBlocked: "মাইক্রোফোন বন্ধ আছে। অ্যাড্রেস বারে অনুমতি দিয়ে আবার চাপুন।", micNone: "মাইক্রোফোন পাওয়া যায়নি। আপনার প্রশ্ন লিখুন।",
+    micBusy: "অন্য অ্যাপ মাইক্রোফোন ব্যবহার করছে। সেটি বন্ধ করে আবার চেষ্টা করুন।", micUnavail: "মাইক্রোফোন পাওয়া যাচ্ছে না। আপনার প্রশ্ন লিখুন।",
+    micThinking: "আপনার কথা বোঝা হচ্ছে…", micMissed: "বুঝতে পারিনি। মাইক্রোফোন চেপে একটু কাছে এসে বলুন।", micFail: "রেকর্ডিং বোঝা যায়নি। আপনার প্রশ্ন লিখুন।",
+    micRecording: "রেকর্ড হচ্ছে। শেষ হলে মাইক্রোফোন চাপুন (সর্বোচ্চ ১২ সেকেন্ড)।", micListening: "শুনছে… এখন বলুন। থামাতে মাইক্রোফোন চাপুন।",
+    micSilent: "কিছু শোনা যায়নি। মাইক্রোফোন চেপে সঙ্গে সঙ্গে বলুন।", micStop: "শোনা বন্ধ করুন", voiceFail: "এই বার্তাটি এখন পড়ে শোনানো যাচ্ছে না। ইন্টারনেট দেখুন।",
+    before: "আগে", after: "এখন", sameArr: "নির্ধারিত সময়ে পৌঁছাবেন", laterArr: "{d} দেরিতে পৌঁছাবেন", earlierArr: "{d} আগে পৌঁছাবেন", hm: "{h} ঘণ্টা {m} মিনিট", h: "{h} ঘণ্টা", m: "{m} মিনিট",
+    needsTitle: "বিশেষ প্রয়োজন", needsHint: "আপনার প্রয়োজন জানান, আমরা আগে আপনার খেয়াল রাখব। কর্মীরা বিমানবন্দরে এটি যাচাই করবেন।", added: "আপনি যোগ করেছেন",
+    withYou: "সঙ্গে যাচ্ছেন", together: "আমাদের {n} জনের জন্যই বেছে নিন", togetherHint: "এই বিকল্পগুলিতে সবার জায়গা আছে। রিফান্ড শুধু আপনার জন্য।",
+    talk: "একজনের সঙ্গে কথা বলুন", talkWait: "একজন কর্মী এই চ্যাট দেখতে পাচ্ছেন এবং এখানেই উত্তর দেবেন।", talkEnd: "সহায়কের কাছে ফিরুন", talkClosed: "কর্মী চ্যাট শেষ করেছেন। এখন সহায়ক উত্তর দেবে।", staff: "কর্মী",
+  },
+  mr: {
+    light: "लाइट", dark: "डार्क",
+    business: "बिझनेस", economy: "इकॉनॉमी", chair: "चेअर कार", silver: "सिल्व्हर", gold: "गोल्ड", platinum: "प्लॅटिनम", trainWord: "रेल्वे",
+    wheelchair: "व्हीलचेअर", medical: "वैद्यकीय गरज", unaccompanied_minor: "एकटे प्रवास करणारे मूल", pet_in_cabin: "केबिनमध्ये पाळीव प्राणी", pet_in_hold: "होल्डमध्ये पाळीव प्राणी",
+    nextDayConf: "निश्चित (दुसऱ्या दिवशी)", partnerConf: "भागीदार एअरलाइन", recovery: "विशेष विमान", accepted: "योजना स्वीकारली",
+    loading: "तुमचा प्रवास उघडत आहे…", waking: "सर्व्हर सुरू होत आहे. पहिल्यांदा एक मिनिटापर्यंत वेळ लागू शकतो. हे पान आपोआप उघडेल.", seconds: "{n} सेकंद",
+    notFound: "हा बुकिंग क्रमांक सापडला नाही.", tryOther: "दुसरा PNR वापरून पहा",
+    errNet: "सर्व्हरशी संपर्क नाही.", errGeneric: "काहीतरी चुकले. कृपया पुन्हा प्रयत्न करा.",
+    option_gone: "तो पर्याय आत्ताच भरला. कृपया दुसरा निवडा.", no_pet_place: "तुमच्या सध्याच्या प्रवासात पाळीव प्राण्यासाठी जागा नाही. कृपया व्यक्तीशी बोला.",
+    one_pet: "या बुकिंगमध्ये आधीच एक पाळीव प्राणी आहे.", no_trip: "या बुकिंगचा परतावा होत आहे.", need_booked: "हे बुकिंगच्या वेळी जोडले होते. बदलण्यासाठी व्यक्तीशी बोला.",
+    micBlocked: "मायक्रोफोन बंद आहे. ॲड्रेस बारमध्ये परवानगी द्या आणि पुन्हा दाबा.", micNone: "मायक्रोफोन सापडला नाही. तुमचा प्रश्न लिहा.",
+    micBusy: "दुसरे ॲप मायक्रोफोन वापरत आहे. ते बंद करून पुन्हा प्रयत्न करा.", micUnavail: "मायक्रोफोन उपलब्ध नाही. तुमचा प्रश्न लिहा.",
+    micThinking: "तुमचे बोलणे समजून घेत आहे…", micMissed: "समजले नाही. मायक्रोफोन दाबून थोडे जवळून बोला.", micFail: "रेकॉर्डिंग समजले नाही. तुमचा प्रश्न लिहा.",
+    micRecording: "रेकॉर्डिंग सुरू आहे. झाल्यावर मायक्रोफोन दाबा (जास्तीत जास्त १२ सेकंद).", micListening: "ऐकत आहे… आता बोला. थांबवण्यासाठी मायक्रोफोन दाबा.",
+    micSilent: "काही ऐकू आले नाही. मायक्रोफोन दाबून लगेच बोला.", micStop: "ऐकणे थांबवा", voiceFail: "हा संदेश आत्ता वाचून दाखवता येत नाही. इंटरनेट तपासा.",
+    before: "आधी", after: "आता", sameArr: "ठरलेल्या वेळी पोहोचाल", laterArr: "{d} उशिरा पोहोचाल", earlierArr: "{d} आधी पोहोचाल", hm: "{h} तास {m} मिनिटे", h: "{h} तास", m: "{m} मिनिटे",
+    needsTitle: "विशेष गरजा", needsHint: "तुमची गरज सांगा, आम्ही आधी तुमची काळजी घेऊ. कर्मचारी विमानतळावर याची तपासणी करतील.", added: "तुम्ही जोडले",
+    withYou: "सोबत प्रवास करणारे", together: "आम्हा {n} जणांसाठी निवडा", togetherHint: "या पर्यायांमध्ये सर्वांसाठी जागा आहे. परतावा फक्त तुमच्यासाठी आहे.",
+    talk: "व्यक्तीशी बोला", talkWait: "एक कर्मचारी ही चॅट पाहू शकतो आणि इथेच उत्तर देईल.", talkEnd: "सहाय्यकाकडे परत जा", talkClosed: "कर्मचाऱ्याने चॅट संपवली आहे. आता सहाय्यक उत्तर देईल.", staff: "कर्मचारी",
+  },
+};
+
+export type Text = Record<string, string>;
+export const TEXT: Record<string, Text> = Object.fromEntries(Object.keys(UI).map((l) => [l, { ...UI[l], ...MORE[l] }]));
+export const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ""));
+
+/** "1 h 20 min" in the traveller's language */
+export function duration(t: Text, min: number): string {
+  const h = Math.floor(min / 60);
+  const m = Math.round(min % 60);
+  return fill(h && m ? t.hm : h ? t.h : t.m, { h, m });
+}
+
+/** What went wrong, in the traveller's language (server messages are English and written for staff). */
+export function errorText(t: Text, e: any): string {
+  if (e?.code && t[e.code]) return t[e.code];
+  return e?.status ? t.errGeneric : t.errNet;
+}

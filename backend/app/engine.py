@@ -15,7 +15,7 @@ import copy
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
-from .data.seed import CO_LOCATED, HUBS, RAIL_TO_AIR, TURN, block_time
+from .data.seed import CO_LOCATED, HUBS, PET_LIMIT, RAIL_TO_AIR, TURN, block_time
 
 MCT = 45                 # minimum connecting time at hubs (min)
 REBOOK_MCT = 60          # MCT used when building new 1-stop itineraries
@@ -258,23 +258,31 @@ def classify(world: dict, est: dict, c: Constraints, locked: dict | None = None)
     return {"delayed": delayed, "needs": needs, "missed": missed}
 
 
-def priority_score(pax: dict, booking: dict) -> int:
-    s = 0
-    if "wheelchair" in pax["needs"] or "medical" in pax["needs"]:
-        s += 100
-    if "unaccompanied_minor" in pax["needs"]:
-        s += 120
+def priority_reasons(pax: dict, booking: dict) -> list[tuple[str, int]]:
+    """Why a traveller ranks where they do: [(reason, points)]."""
+    needs, why = pax["needs"], []
+    if "unaccompanied_minor" in needs:
+        why.append(("Unaccompanied minor", 120))
+    care = [x for x in ("medical", "wheelchair") if x in needs]
+    if care:
+        why.append((" + ".join(care).capitalize(), 100))
     # animal welfare: after people needing assistance, ahead of loyalty status alone; the hold is the harsher wait
-    if "pet_in_hold" in pax["needs"]:
-        s += 70
-    elif "pet_in_cabin" in pax["needs"]:
-        s += 50
-    s += {"platinum": 45, "gold": 30, "silver": 12}.get(pax["tier"], 0)
+    if "pet_in_hold" in needs:
+        why.append(("Pet in hold", 70))
+    elif "pet_in_cabin" in needs:
+        why.append(("Pet in cabin", 50))
+    tier = {"platinum": 45, "gold": 30, "silver": 12}.get(pax["tier"], 0)
+    if tier:
+        why.append((f"{pax['tier'].capitalize()} member", tier))
     if booking.get("cls") == "J":
-        s += 25
+        why.append(("Business class", 25))
     if len(booking["legs"]) > 1:
-        s += 10
-    return s
+        why.append(("Connecting trip", 10))
+    return why
+
+
+def priority_score(pax: dict, booking: dict) -> int:
+    return sum(pts for _, pts in priority_reasons(pax, booking))
 
 
 # ----------------------------------------------------------------------------- rebooking
@@ -290,6 +298,44 @@ def _seat_map(world: dict, est: dict, c: Constraints, exclude: set, locked: dict
             if lg not in c.cancelled:
                 load[lg] += 1
     return {tid: t["capacity"] - load[tid] for tid, t in world["trips"].items() if tid not in c.cancelled}
+
+
+def pet_kind(pax: dict) -> str | None:
+    """'pet_in_cabin' / 'pet_in_hold' when this passenger travels with a pet, else None."""
+    return next((x for x in pax["needs"] if x.startswith("pet_")), None)
+
+
+def pet_bookings(world: dict) -> list[tuple[str, str]]:
+    """[(booking id, pet kind)], computed once per world: the plan search needs it hundreds of times."""
+    rows = world.get("_pet_bookings")  # dropped when a traveller adds or removes a pet
+    if rows is None:
+        pax = world["passengers"]
+        rows = [(b["id"], k) for b in world["bookings"].values() if (k := pet_kind(pax[b["pax_id"]]))]
+        world["_pet_bookings"] = rows
+    return rows
+
+
+def pet_space(world: dict, legs_of) -> dict:
+    """Free pet places per trip and kind. `legs_of(booking id)` returns the trips that booking occupies."""
+    left = {tid: dict(PET_LIMIT[t["vtype"]]) for tid, t in world["trips"].items()}
+    for bid, kind in pet_bookings(world):
+        for lg in legs_of(bid):
+            if lg in left:
+                left[lg][kind] -= 1
+    return left
+
+
+def party_seats(seats: dict, space: dict, size: int, pets: Counter) -> dict:
+    """The seat map as a party travelling together sees it: a trip without room for all of them and all their pets
+    counts as full."""
+    if size == 1 and not pets:
+        return seats
+    return {tid: n if n >= size and all(space[tid][k] >= q for k, q in pets.items()) else 0 for tid, n in seats.items()}
+
+
+def party_pets(world: dict, bids) -> Counter:
+    kinds = (pet_kind(world["passengers"][world["bookings"][b]["pax_id"]]) for b in bids)
+    return Counter(k for k in kinds if k)
 
 
 def _departures(world: dict, est: dict, c: Constraints) -> dict:
@@ -366,14 +412,25 @@ def rebook(world: dict, est: dict, c: Constraints, needs: dict, allow_rail: bool
         for lg in bookings[bid]["legs"][:k]:
             if lg in seats:
                 seats[lg] -= 1
+    # same for pets: travellers being rebooked only hold a pet place on the legs already flown
+    space = pet_space(world, lambda bid: bookings[bid]["legs"][:needs[bid][3]] if bid in needs
+                      else locked.get(bid, bookings[bid]["legs"]))
     by_origin = _departures(world, est, c)
     partner = Counter({(a, b): INTERLINE_SEATS for a in HUBS for b in world["stations"]})
     partner.update({(b, a): INTERLINE_SEATS for a in HUBS for b in world["stations"]})
     closure_end = {st: e for st, (s_, e) in c.closures.items()}
-    order = sorted(needs.items(), key=lambda kv: (-priority_score(pax[bookings[kv[0]]["pax_id"]], bookings[kv[0]]), kv[1][1]))
+    # people travelling together are rebooked as one party, at the priority of their highest-ranked member
+    parties = defaultdict(list)
+    for bid in needs:
+        parties[bookings[bid].get("group") or bid].append(bid)
+    order = sorted(parties.values(), key=lambda bids: (
+        -max(priority_score(pax[bookings[b]["pax_id"]], bookings[b]) for b in bids), needs[bids[0]][1]))
     out = []
-    for bid, (frm, ready, reason, k) in order:
-        b = bookings[bid]
+    for bids in order:
+        # the members share the same trips, so one search answers for all of them
+        frm, ready, reason, k = needs[bids[0]]
+        b = bookings[bids[0]]
+        size, pets = len(bids), party_pets(world, bids)
         # passengers not yet travelling are notified proactively: they can take an earlier
         # departure (up to 2h earlier) or go straight to the rail station instead of the airport
         at_airport = k > 0 or trips[b["legs"][0]]["sched_dep"] - now < 100
@@ -381,38 +438,39 @@ def rebook(world: dict, est: dict, c: Constraints, needs: dict, allow_rail: bool
             ready = max(now + 40, trips[b["legs"][0]]["sched_dep"] - 120)
         ready = max(ready, now + 30)
         orig_arr = trips[b["legs"][-1]]["sched_arr"]
-        opts = search_options(world, est, seats, by_origin, frm, b["dest"], ready, allow_rail,
+
+        def assign(**a):
+            for x in bids:
+                out.append({"booking": x, "reason": reason, "from": frm, "delay": max(0.0, a["new_arr"] - orig_arr), **a,
+                            **({"pet": True} if pet_kind(pax[bookings[x]["pax_id"]]) else {})})
+
+        opts = search_options(world, est, party_seats(seats, space, size, pets), by_origin, frm, b["dest"], ready, allow_rail,
                               exclude_trips=set(b["legs"]), limit=1, at_airport=at_airport)
         both_air = world["stations"][frm]["kind"] == "airport" and world["stations"][b["dest"]]["kind"] == "airport"
-        if (not opts or opts[0]["arr"] > DAY_END) and both_air and partner[(frm, b["dest"])] > 0:
+        h = sum(ord(ch) for ch in frm + b["dest"])
+        if (not opts or opts[0]["arr"] > DAY_END) and both_air and partner[(frm, b["dest"])] >= size and not pets:
+            # (never for pets: a place for the animal on another airline can't be confirmed from here)
             # interline: buy a seat on a partner carrier's evening service on the same O&D
-            partner[(frm, b["dest"])] -= 1
+            partner[(frm, b["dest"])] -= size
             blk = block_time(frm, b["dest"])
             dep = max(ready + 30, closure_end.get(frm, 0) + 45, closure_end.get(b["dest"], 0) + 30 - blk)
             if dep + blk <= DAY_END:
-                h = sum(ord(ch) for ch in frm + b["dest"])
-                out.append({"booking": bid, "kind": "interline", "reason": reason, "from": frm, "legs": b["legs"][:k] + [f"PX{2000 + h % 900}"],
-                            "new_legs": [f"PX{2000 + h % 900}"], "new_dep": dep, "new_arr": dep + blk,
-                            "delay": max(0.0, dep + blk - orig_arr), "partner": True})
+                assign(kind="interline", legs=b["legs"][:k] + [f"PX{2000 + h % 900}"], new_legs=[f"PX{2000 + h % 900}"],
+                       new_dep=dep, new_arr=dep + blk, partner=True)
                 continue
         if opts and opts[0]["arr"] <= DAY_END:
             o = opts[0]
             for lg in o["legs"]:
-                seats[lg] -= 1
-            kind = "rail" if o["mode"] == "train" else "same_day"
-            prefix = b["legs"][:k]
-            out.append({"booking": bid, "kind": kind, "reason": reason, "from": frm, "legs": prefix + o["legs"],
-                        "new_legs": o["legs"], "new_dep": o["dep"], "new_arr": o["arr"],
-                        "delay": max(0.0, o["arr"] - orig_arr)})
+                seats[lg] -= size
+                for pet, q in pets.items():
+                    space[lg][pet] -= q
+            assign(kind="rail" if o["mode"] == "train" else "same_day", legs=b["legs"][:k] + o["legs"],
+                   new_legs=o["legs"], new_dep=o["dep"], new_arr=o["arr"])
         else:
             # protected next-morning departure (synthetic recovery flight / first wave)
-            h = sum(ord(ch) for ch in frm + b["dest"])
             dep = 24 * 60 + 6 * 60 + 30 + (h % 8) * 15   # first-wave recovery departures 06:30-08:15
-            both_air = world["stations"][frm]["kind"] == "airport" and world["stations"][b["dest"]]["kind"] == "airport"
-            arr = dep + (block_time(frm, b["dest"]) if both_air else 240)
-            out.append({"booking": bid, "kind": "next_day", "reason": reason, "from": frm, "legs": b["legs"][:k],
-                        "new_legs": [f"AX9{h % 90 + 10}"], "new_dep": dep, "new_arr": arr,
-                        "delay": max(0.0, arr - orig_arr)})
+            assign(kind="next_day", legs=b["legs"][:k], new_legs=[f"AX9{h % 90 + 10}"], new_dep=dep,
+                   new_arr=dep + (block_time(frm, b["dest"]) if both_air else 240))
     return out
 
 
@@ -498,6 +556,14 @@ def cost_and_kpis(world: dict, est: dict, c: Constraints, cls: dict, assignments
             if (not a or a["kind"] != "next_day") and d <= 180:
                 pri_ok += 1
 
+    pets = [a for a in assignments if pet_kind(pax[bookings[a["booking"]]["pax_id"]])]
+
+    parties = defaultdict(list)
+    for a in assignments:
+        if bookings[a["booking"]].get("group"):
+            parties[bookings[a["booking"]]["group"]].append((a["kind"], tuple(a["new_legs"])))
+    parties = [v for v in parties.values() if len(v) > 1]
+
     missed_total = len(cls["missed"])
     missed_unprotected = sum(1 for bid in cls["missed"] if a_by_b.get(bid, {}).get("kind") == "next_day")
 
@@ -525,6 +591,10 @@ def cost_and_kpis(world: dict, est: dict, c: Constraints, cls: dict, assignments
         "crew_unresolved": sum(1 for a in actions if a["type"] == "cancel" and a.get("reason") == "crew"),
         "reserves_used": reserve_sets,
         "priority_total": pri_total,
+        "pets_rebooked": len(pets),
+        "groups_rebooked": len(parties),
+        "groups_together": sum(1 for v in parties if len(set(v)) == 1),
+        "pets_same_day": sum(1 for a in pets if a["kind"] != "next_day"),
         "priority_protected_pct": round(100 * pri_ok / pri_total, 1) if pri_total else 100.0,
         "co2_delta_t": round(co2, 1),
         "meals": meals,

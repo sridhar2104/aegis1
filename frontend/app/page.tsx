@@ -8,8 +8,9 @@ import { PhaseRail, ScenarioPanel, Toast, TopBar } from "@/components/TopBar";
 import { ApprovalBanner, ConnectionBanner, ShortcutHelp } from "@/components/Alerts";
 import { DemoCaption, useDemo } from "@/components/Demo";
 import { TimelinePanel } from "@/components/Timeline";
+import { HelpDesk } from "@/components/HelpDesk";
+import Waking from "@/components/Waking";
 import { SignInScreen } from "@/components/SignIn";
-import { post } from "@/lib/api";
 import { decide, recommendedPlan } from "@/lib/actions";
 import { AuthProvider, useAuth, useAuthState } from "@/lib/auth";
 import { useLive } from "@/lib/useLive";
@@ -18,7 +19,7 @@ import { useLive } from "@/lib/useLive";
 const GROUPS: { phase: string; tabs: [string, string][] }[] = [
   { phase: "Decide", tabs: [["plans", "Recovery plans"], ["timeline", "Before / after"], ["impact", "Impact"]] },
   { phase: "Repair", tabs: [["workorders", "Work orders"], ["assets", "Asset health"]] },
-  { phase: "Notify", tabs: [["comms", "Travellers"], ["crowd", "Crowd & vision"]] },
+  { phase: "Notify", tabs: [["comms", "Travellers"], ["helpdesk", "Help desk"], ["crowd", "Crowd & vision"]] },
   { phase: "Record", tabs: [["audit", "Audit trail"]] },
 ];
 const TAB_KEYS = GROUPS.flatMap((g) => g.tabs.map(([k]) => k));
@@ -104,7 +105,7 @@ function ControlTower() {
         setTimeout(() => document.getElementById("ask-aegis")?.focus(), 50);
       } else if (e.key === " " && !el.closest("button, a")) {
         e.preventDefault();
-        if (auth.can("controller")) post("/api/clock", { action: live.paused ? "resume" : "pause" }).catch((x) => setErr(x.message));
+        if (auth.can("controller")) live.setClock({ action: live.paused ? "resume" : "pause" }).catch((x: any) => setErr(x.message));
       } else if (k === "d") {
         if (!auth.can("controller")) return;
         demo.running ? demo.stop() : demo.start();
@@ -129,6 +130,7 @@ function ControlTower() {
   };
 
   const badge: Record<string, { v: number; tone: string } | undefined> = {
+    helpdesk: live.handoffs.open ? { v: live.handoffs.open, tone: "bg-caution text-ink" } : undefined,
     plans: (() => { const w = ds.filter((d) => d.status === "awaiting_approval").length; return w ? { v: w, tone: "bg-caution text-ink" } : undefined; })(),
     workorders: Object.keys(live.workOrders).length ? { v: Object.keys(live.workOrders).length, tone: "bg-track text-fg" } : undefined,
     comms: live.kpis?.notified ? { v: live.kpis.notified, tone: "bg-track text-fg" } : undefined,
@@ -184,6 +186,7 @@ function ControlTower() {
                 {tab === "impact" && <ImpactPanel live={live} did={selected} />}
                 {tab === "workorders" && <WorkOrders live={live} onError={setErr} />}
                 {tab === "comms" && <Notifications live={live} onError={setErr} />}
+                {tab === "helpdesk" && <HelpDesk live={live} onError={setErr} />}
                 {tab === "crowd" && <CrowdPanel live={live} />}
                 {tab === "assets" && <AssetPanel live={live} />}
                 {tab === "audit" && <AuditPanel live={live} />}
@@ -206,13 +209,13 @@ function ControlTower() {
 function DashboardSkeleton() {
   return (
     <div className="space-y-5" aria-busy="true" aria-label="Connecting to AEGIS">
+      <Waking />
       <div className="grid md:grid-cols-3 gap-3">{[0, 1, 2].map((i) => <div key={i} className="panel p-4 space-y-2"><div className="skeleton h-4 w-24" /><div className="skeleton h-7 w-40" /><div className="skeleton h-3 w-3/4" /></div>)}</div>
       <div className="grid gap-4 xl:grid-cols-[290px_minmax(0,1fr)_340px]">
         <div className="panel p-4 space-y-2">{Array.from({ length: 6 }).map((_, i) => <div key={i} className="skeleton h-12" />)}</div>
         <div className="panel p-4"><div className="skeleton h-[480px]" /></div>
         <div className="panel p-4 space-y-3">{Array.from({ length: 8 }).map((_, i) => <div key={i} className="skeleton h-8" />)}</div>
       </div>
-      <p className="text-center text-[14px] text-dim">Connecting to the AEGIS server…</p>
     </div>
   );
 }

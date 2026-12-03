@@ -66,6 +66,8 @@ const KPI_ROWS: [string, string, (k: any) => string][] = [
   ["Reserve crews used", "reserves_used", (k) => n(k.reserves_used)],
   ["Rail / partner moves", "rail_transfers", (k) => `${n(k.rail_transfers)} / ${n(k.interline)}`],
   ["Priority passengers protected", "priority_protected_pct", (k) => `${k.priority_protected_pct}%`],
+  ["Families kept together", "groups_together", (k) => (k.groups_rebooked ? `${k.groups_together} of ${k.groups_rebooked}` : "—")],
+  ["Pets rebooked same day", "pets_same_day", (k) => (k.pets_rebooked ? `${k.pets_same_day} of ${k.pets_rebooked}` : "—")],
   ["CO₂ vs schedule", "co2_delta_t", (k) => `${k.co2_delta_t > 0 ? "+" : ""}${k.co2_delta_t} t`],
 ];
 const PRIMARY = new Set(["direct_cost", "pax_delay_minutes", "stranded_overnight", "rebooked_same_day", "cancellations", "priority_protected_pct"]);

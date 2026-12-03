@@ -40,6 +40,9 @@ RAIL_TO_AIR = {v: k for k, v in CO_LOCATED.items()}
 HUBS = ["DEL", "BOM", "BLR"]
 
 AIRCRAFT = {"A320": 180, "A321": 220, "ATR72": 72}
+# places for pets on each trip (illustrative): an ATR has no hold suitable for live animals
+PET_LIMIT = {"A320": {"pet_in_cabin": 3, "pet_in_hold": 2}, "A321": {"pet_in_cabin": 4, "pet_in_hold": 3},
+             "ATR72": {"pet_in_cabin": 2, "pet_in_hold": 0}, "train": {"pet_in_cabin": 6, "pet_in_hold": 3}}
 TURN = {"A320": 40, "A321": 45, "ATR72": 30}
 
 FIRST = ["Aarav", "Vivaan", "Aditya", "Ananya", "Diya", "Ishaan", "Kavya", "Meera", "Rohan", "Saanvi", "Arjun",
@@ -243,13 +246,20 @@ def _gen_bookings(rng, trips):
     load = defaultdict(int)
     pid_n, bid_n = 1, 1
     used_pnr = set()
+    pet_load = defaultdict(int)
 
     def add(legs, cls="Y"):
         nonlocal pid_n, bid_n
         o, d = trips[legs[0]]["origin"], trips[legs[-1]]["dest"]
         pid = f"P{pid_n:05d}"
         pid_n += 1
-        passengers[pid] = _new_pax(rng, pid, o, d)
+        passengers[pid] = p = _new_pax(rng, pid, o, d)
+        for need in [x for x in p["needs"] if x in PET_LIMIT["A320"]]:
+            if any(pet_load[lg, need] >= PET_LIMIT[trips[lg]["vtype"]][need] for lg in legs):
+                p["needs"].remove(need)  # no pet place left on this trip, so it isn't sold
+            else:
+                for lg in legs:
+                    pet_load[lg, need] += 1
         code = pnr(rng)
         while code in used_pnr:
             code = pnr(rng)
@@ -282,6 +292,31 @@ def _gen_bookings(rng, trips):
         while load[t["id"]] < targets[t["id"]]:
             add([t["id"]], "J" if (t["mode"] == "flight" and rng.random() < 0.07) else ("CC" if t["mode"] == "train" else "Y"))
     return passengers, bookings
+
+
+def _form_groups(passengers, bookings):
+    """Link some travellers on the same trips into families (2-4 people who must stay together). Each keeps their own
+    PNR. Uses its own random stream, so the rest of the seeded day is unchanged."""
+    rng = random.Random("groups")
+    same_trip = defaultdict(list)
+    for b in bookings.values():
+        if "unaccompanied_minor" not in passengers[b["pax_id"]]["needs"]:
+            same_trip[tuple(b["legs"]), b["cls"]].append(b)
+    n = 0
+    for rows in same_trip.values():
+        i = 0
+        while i < len(rows) - 1:
+            if rng.random() >= 0.05:
+                i += 1
+                continue
+            members = rows[i:i + rng.choice([2, 2, 3, 3, 4])]
+            n += 1
+            surname = passengers[members[0]["pax_id"]]["name"].split()[-1]
+            for b in members:
+                b["group"] = f"G{n:04d}"
+                p = passengers[b["pax_id"]]
+                p["name"] = f"{p['name'].split()[0]} {surname}"
+            i += len(members)
 
 
 ASSETS = [
@@ -385,6 +420,7 @@ def generate_world(seed: int = 42) -> dict:
     trips = {**ftrips, **ttrips}
     crew_sets = {**fcrew, **tcrew}
     passengers, bookings = _gen_bookings(rng, trips)
+    _form_groups(passengers, bookings)
     assets = [
         {"id": a[0], "name": a[1], "kind": a[2], "station": a[3], "segment": a[4], "metric": a[5],
          "nominal": a[6], "unit": a[7], "noise": a[8], "health": round(rng.uniform(78, 97), 1),
