@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { API } from "@/lib/api";
 import { useTheme } from "./ThemeToggle";
 import { hhmm } from "@/lib/format";
-import { Map as MapIcon, Tag } from "lucide-react";
+import { Flame, Map as MapIcon, Tag } from "lucide-react";
 
 const H = 560;
 // Each view = latitude band + centre longitude. The longitude span is derived from the panel's real width,
@@ -188,6 +188,9 @@ export default function NetworkMap({ live, focus }: { live: any; focus?: string 
   const [source, setSource] = useState<"sim" | "live">("live"); // real air traffic by default
   const [labels, setLabels] = useState(false);
   const [basemap, setBasemap] = useState(true);
+  const [heat, setHeat] = useState(true);                      // passengers hit, per station
+  const [waveSel, setWaveSel] = useState<number | null>(null); // highlight one cascade wave
+  const [scrub, setScrub] = useState(0);                       // minutes ahead of the sim clock (projected positions)
   const [hover, setHover] = useState<any>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [adsb, setAdsb] = useState<any>(null);
@@ -247,15 +250,32 @@ export default function NetworkMap({ live, focus }: { live: any; focus?: string 
     return m;
   }, [live.impacts]);
 
+  // open events only: passengers on affected trips, counted at both ends; and the trips in each cascade wave
+  const { heatBy, waves } = useMemo(() => {
+    const heatBy: Record<string, number> = {};
+    const waves: Record<number, any[]> = {};
+    for (const [did, im] of Object.entries(live.impacts || {}) as [string, any][]) {
+      const d = live.disruptions?.[did];
+      if (!d || ["resolved", "rejected"].includes(d.status)) continue;
+      for (const r of im.affected_trips || []) {
+        for (const s of [r.origin, r.dest]) heatBy[s] = (heatBy[s] || 0) + (r.pax || 0) / 2;
+        if (r.wave !== null && r.wave !== undefined) (waves[r.wave] = waves[r.wave] || []).push(r);
+      }
+    }
+    return { heatBy, waves };
+  }, [live.impacts, live.disruptions]);
+  const heatMax = Math.max(1, ...Object.values(heatBy));
+  const waveKeys = Object.keys(waves).map(Number).sort((a, b) => a - b);
+
   if (!snap) {
-    return <div className="panel h-[560px] grid place-items-center text-dim text-sm">Connecting to AEGIS backend…</div>;
+    return <div className="panel h-[560px] grid place-items-center text-dim text-sm"><div className="skeleton h-[520px] w-[96%]" aria-label="Connecting to AEGIS backend" /></div>;
   }
   const P = (id: string) => {
     const s = stations[id];
     return s ? proj(box, s.lat, s.lon) : { x: -100, y: -100 };
   };
   const inView = (p: { x: number; y: number }) => p.x > -30 && p.x < W + 30 && p.y > -30 && p.y < H + 30;
-  const now = live.simNow;
+  const now = live.simNow + (source === "sim" ? scrub : 0);
   const trips = snap.trips as any[];
   const flights = trips.filter((t) => t.mode === "flight");
   const trains = trips.filter((t) => t.mode === "train");
@@ -350,6 +370,22 @@ export default function NetworkMap({ live, focus }: { live: any; focus?: string 
         <button onClick={() => setBasemap(!basemap)} className={`chip border ${basemap ? "bg-act/15 border-act/60 text-actfg" : "border-line text-dim hover:text-fg"}`}>
           <MapIcon size={12} aria-hidden="true" /> Map
         </button>
+        <button onClick={() => setHeat(!heat)} aria-pressed={heat} title="Passengers on affected trips, per station"
+          className={`chip border ${heat ? "bg-warn/15 border-warn/60 text-warnfg" : "border-line text-dim hover:text-fg"}`}>
+          <Flame size={12} aria-hidden="true" /> Impact
+        </button>
+        {source === "sim" && waveKeys.length > 0 && (
+          <span className="inline-flex items-center gap-1 text-[12px]" role="group" aria-label="Cascade waves">
+            <span className="text-dim">Cascade</span>
+            {[null, ...waveKeys].map((w) => (
+              <button key={String(w)} onClick={() => setWaveSel(w)} aria-pressed={waveSel === w}
+                title={w === null ? "Show every wave" : `Wave ${w}: ${waves[w].length} trips (${w === 0 ? "hit directly" : `knock-on, step ${w}`})`}
+                className={`chip border !px-2 ${waveSel === w ? "bg-caution/20 border-caution/70 text-cautionfg" : "border-line text-dim hover:text-fg"}`}>
+                {w === null ? "All" : w}
+              </button>
+            ))}
+          </span>
+        )}
       </div>
       <div className="pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-dim rounded-xl bg-ink/80 backdrop-blur px-2.5 py-1.5 max-w-full">
         {source === "sim" ? (
@@ -428,6 +464,23 @@ export default function NetworkMap({ live, focus }: { live: any; focus?: string 
           </g>
         ))}
 
+        {/* impact heat: circle area ∝ passengers on affected trips touching the station */}
+        {heat && Object.entries(heatBy).map(([sid, pax]) => {
+          const s = stations[sid];
+          if (!s || pax < 1) return null;
+          const p = proj(box, s.lat, s.lon);
+          const r = 8 + 34 * Math.sqrt(pax / heatMax);
+          return (
+            <g key={`heat-${sid}`} className="pointer-events-none">
+              <circle cx={p.x} cy={p.y} r={r} fill="#f97316" fillOpacity={0.12 + 0.22 * (pax / heatMax)} filter="url(#soft)" />
+              {zv !== "india" || pax / heatMax > 0.4 ? (
+                <text x={p.x} y={p.y + r + 12} textAnchor="middle" fontSize={11} fontWeight={700} fill="#fdba74"
+                  style={{ paintOrder: "stroke", stroke: "var(--map-halo)", strokeWidth: 3 }}>{Math.round(pax).toLocaleString("en-IN")} pax</text>
+              ) : null}
+            </g>
+          );
+        })}
+
         {/* storm cells (≈80 km radius) */}
         {weatherD.map((d) => {
           const p = P(d.station);
@@ -505,9 +558,10 @@ export default function NetworkMap({ live, focus }: { live: any; focus?: string 
               const { d } = arcPath(P(r.a), P(r.b));
               const col = r.worst === "cancelled" ? "#f43f5e" : r.worst === "delayed" ? "#fbbf24" : "#475569";
               const hit = r.wave !== undefined;
+              const inWave = waveSel !== null && r.trips.some((t) => waveByTrip[t.id] === waveSel);
               return (
-                <path key={k} d={d} fill="none" stroke={col} strokeWidth={hit ? 2 : 1}
-                  strokeOpacity={r.worst === "on_time" ? 0.35 : 0.85}
+                <path key={k} d={d} fill="none" stroke={inWave ? "#f97316" : col} strokeWidth={inWave ? 3.2 : hit ? 2 : 1}
+                  strokeOpacity={waveSel !== null && !inWave ? 0.12 : r.worst === "on_time" ? 0.35 : 0.85}
                   strokeDasharray={r.worst === "cancelled" ? "5 4" : undefined}
                   className={hit ? "wave" : ""} style={hit ? { animationDelay: `${(r.wave || 0) * 0.55}s` } : undefined}
                   onMouseEnter={() => setHover({ route: k, trips: r.trips })} onMouseLeave={() => setHover(null)} />
@@ -675,9 +729,36 @@ export default function NetworkMap({ live, focus }: { live: any; focus?: string 
         ))}
       </div>
       <div className="absolute right-4 bottom-3 text-right">
-        <div className="text-[10px] text-dim uppercase tracking-widest">{source === "live" ? "Real time (IST)" : "Sim time (IST)"}</div>
-        <div className="num text-2xl font-semibold text-cyan-200">{hhmm(source === "live" ? istNow() : now)}</div>
+        <div className="text-[10px] text-dim uppercase tracking-widest">{source === "live" ? "Real time (IST)" : scrub ? `Projected +${scrub} min` : "Sim time (IST)"}</div>
+        <div className={`num text-2xl font-semibold ${scrub && source === "sim" ? "text-amber-300" : "text-cyan-200"}`}>{hhmm(source === "live" ? istNow() : now)}</div>
       </div>
+
+      {/* time scrubber: where every train and aircraft will be under the current plan */}
+      {source === "sim" && (
+        <div className="absolute left-4 bottom-[64px] z-10 flex items-center gap-2 rounded-xl bg-ink/85 backdrop-blur border border-line px-3 py-1.5 text-[12px]">
+          <label htmlFor="map-scrub" className="text-dim whitespace-nowrap">Look ahead</label>
+          <input id="map-scrub" type="range" min={0} max={240} step={5} value={scrub} onChange={(e) => setScrub(Number(e.target.value))} className="w-36 sm:w-48"
+            aria-valuetext={scrub ? `${scrub} minutes ahead, ${hhmm(now)}` : "now"} />
+          <span className="num w-14">{scrub ? `+${scrub}m` : "now"}</span>
+          {scrub > 0 && <button className="btn btn-ghost !py-0 !px-1.5 text-[12px]" onClick={() => setScrub(0)}>Now</button>}
+        </div>
+      )}
+
+      {/* trips in the selected cascade wave */}
+      {source === "sim" && waveSel !== null && waves[waveSel] && (
+        <div className="absolute left-3 top-[88px] z-20 panel px-3 py-2 text-[12px] w-[260px] max-h-[300px] overflow-auto scroll-thin slide-in">
+          <div className="flex items-center justify-between mb-1">
+            <b>Wave {waveSel} · {waves[waveSel].length} trips</b>
+            <button className="btn btn-ghost !px-1 !py-0" aria-label="Close wave list" onClick={() => setWaveSel(null)}>×</button>
+          </div>
+          <p className="text-dim mb-1">{waveSel === 0 ? "Hit directly by the event." : `Delayed because a trip in wave ${waveSel - 1} was (same aircraft, crew or connecting passengers).`}</p>
+          <ul className="space-y-0.5 num">
+            {waves[waveSel].slice().sort((a: any, b: any) => b.delay - a.delay).map((t: any) => (
+              <li key={t.id} className="flex justify-between gap-2"><span>{t.number} {t.origin}→{t.dest}</span><span className={t.delay > 0 ? "text-amber-300" : "text-dim"}>{t.delay > 0 ? `+${t.delay}m` : "—"} · {t.pax}</span></li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {hover && !hover.live && !(hover.trip && hover.trip.mode === "flight") && (
         <div className="absolute left-1/2 -translate-x-1/2 top-12 panel px-3 py-2 text-xs max-w-[420px] z-20 pointer-events-none">

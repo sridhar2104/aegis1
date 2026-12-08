@@ -8,6 +8,7 @@ station) and an asset register with telemetry baselines.
 import random
 from collections import defaultdict
 
+from ..rules import LOCO_PILOT_MAX_DUTY, max_fdp
 from ..util import haversine_km, pnr
 
 AIRPORTS = {
@@ -44,6 +45,7 @@ AIRCRAFT = {"A320": 180, "A321": 220, "ATR72": 72}
 PET_LIMIT = {"A320": {"pet_in_cabin": 3, "pet_in_hold": 2}, "A321": {"pet_in_cabin": 4, "pet_in_hold": 3},
              "ATR72": {"pet_in_cabin": 2, "pet_in_hold": 0}, "train": {"pet_in_cabin": 6, "pet_in_hold": 3}}
 TURN = {"A320": 40, "A321": 45, "ATR72": 30}
+SPARES = [("VT-ASP", "A320", "DEL"), ("VT-ASQ", "A321", "BOM")]
 
 FIRST = ["Aarav", "Vivaan", "Aditya", "Ananya", "Diya", "Ishaan", "Kavya", "Meera", "Rohan", "Saanvi", "Arjun",
          "Priya", "Rahul", "Sneha", "Karthik", "Lakshmi", "Venkat", "Divya", "Suresh", "Anjali", "Farhan", "Zoya",
@@ -142,7 +144,7 @@ def _gen_flights(rng):
         # crew set: same crew for the whole rotation (simplification of a pairing)
         first_dep = trips[leg_ids[0]]["sched_dep"]
         last_arr = trips[leg_ids[-1]]["sched_arr"]
-        fdp = 780  # 13h flight duty period (simplified FDTL)
+        fdp = max_fdp(len(leg_ids), first_dep - 60)  # FDTL limit for this many landings and sign-on time (rules.py)
         if rng.random() < 0.55:
             # tight crew: flew morning sectors already; only 10-110 min of slack left
             slack = rng.randint(10, 110)
@@ -199,7 +201,7 @@ def _gen_trains(rng):
             }
             crew_sets[f"LP-{tid}"] = {
                 "id": f"LP-{tid}", "kind": "train", "vehicle": f"RAKE-{tid}", "base": stops[0][0], "legs": [tid],
-                "duty_start": dep - 30, "fdp_limit": 600,
+                "duty_start": dep - 30, "fdp_limit": LOCO_PILOT_MAX_DUTY,
                 "members": [{"id": f"LP{tid}a", "name": f"{rng.choice(FIRST)} {rng.choice(LAST)}", "role": "Loco Pilot"},
                             {"id": f"LP{tid}b", "name": f"{rng.choice(FIRST)} {rng.choice(LAST)}", "role": "Asst. Loco Pilot"},
                             {"id": f"LP{tid}c", "name": f"{rng.choice(FIRST)} {rng.choice(LAST)}", "role": "Train Manager"}],
@@ -434,9 +436,12 @@ def generate_world(seed: int = 42) -> dict:
     assets.append({"id": "AC-ENG-DEL", "name": f"Engine 2 EGT margin, {aog['type']} {aog['id']}", "kind": "aircraft_engine",
                    "station": "DEL", "segment": None, "metric": "egt_margin", "nominal": 42.0, "unit": "°C", "noise": 0.6,
                    "health": round(rng.uniform(80, 92), 1), "last_maintenance_days": rng.randint(20, 90), "vehicle": aog["id"]})
-    reserves = {"DEL": 2, "BOM": 1, "BLR": 1}
+    # reserve crews by base and type rating ("station/family"): A4 — a crew may only fly types it is rated on
+    reserves = {"DEL/A320": 2, "BOM/A320": 1, "BLR/A320": 1, "DEL/ATR": 1}
+    # standby aircraft with no rotation of their own (A5: an AOG swap needs one of the same family, as big or bigger)
+    spares = {reg: {"id": reg, "type": vt, "base": base, "capacity": AIRCRAFT[vt]} for reg, vt, base in SPARES}
     return {
         "stations": stations, "trips": trips, "crew_sets": crew_sets, "vehicles": vehicles,
-        "passengers": passengers, "bookings": bookings, "assets": assets, "reserves": reserves,
+        "passengers": passengers, "bookings": bookings, "assets": assets, "reserves": reserves, "spares": spares,
         "maint_crews": [dict(m) for m in MAINT_CREWS], "parts": {k: dict(v) for k, v in PARTS.items()},
     }

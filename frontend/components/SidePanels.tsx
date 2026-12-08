@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import { hhmm } from "@/lib/format";
 import { EventIcon } from "./icons";
 
@@ -45,15 +46,70 @@ export function DisruptionList({ live, selected, onSelect }: { live: any; select
   );
 }
 
-export function TracePanel({ live }: { live: any }) {
-  const traces = live.traces || [];
+// the LangGraph workflow, in order; `agents` are the trace names each node writes under
+const FLOW: { key: string; label: string; agents: string[] }[] = [
+  { key: "sentinel", label: "Sentinel", agents: ["Sentinel"] },
+  { key: "infra", label: "Infra triage", agents: ["Infra Triage"] },
+  { key: "impact", label: "Impact", agents: ["Impact"] },
+  { key: "planner", label: "Planner", agents: ["Planner", "Re-planner"] },
+  { key: "critic", label: "Critic", agents: ["Critic"] },
+  { key: "approval", label: "You approve", agents: ["Guardrail"] },
+  { key: "execute", label: "Execute", agents: ["Orchestrator"] },
+  { key: "comms", label: "Comms", agents: ["Comms"] },
+];
+const STEP_OF_STATUS: Record<string, number> = {
+  detecting: 0, detected: 1, analysing: 2, planning: 3, replanning: 3, awaiting_approval: 5, executing: 6, closing: 5,
+  recovering: 8, resolved: 8, rejected: 5,
+};
+
+/** The agent pipeline for one event: finished steps, the one working now, and where it waits for a person. */
+function AgentFlow({ d, traces }: { d: any; traces: any[] }) {
+  if (!d) return null;
+  let at = STEP_OF_STATUS[d.status] ?? 0;
+  // the newest trace for this event can be ahead of the status (e.g. the critic is scoring while status says planning)
+  const last = traces.find((t) => t.disruption_id === d.id);
+  const traced = last ? FLOW.findIndex((s) => s.agents.includes(last.agent)) : -1;
+  if (at < 5 && traced > at && traced < 5) at = traced;
+  const skipInfra = !d.work_order && at > 1;
+  return (
+    <ol className="flex flex-wrap items-center gap-y-1.5 mb-3" aria-label={`Agent pipeline for ${d.title}`}>
+      {FLOW.map((s, i) => {
+        const state = d.status === "rejected" && i >= 5 ? "stopped" : i === 1 && skipInfra ? "skipped" : i < at ? "done" : i === at ? (i === 5 ? "wait" : "work") : "todo";
+        const tone = {
+          done: "border-ok/50 text-okfg bg-ok/10", work: "border-act text-actfg bg-act/15 glow", wait: "border-caution text-caution bg-caution/10 glow",
+          todo: "border-line text-dim", skipped: "border-line text-dim line-through opacity-60", stopped: "border-line text-dim opacity-60",
+        }[state];
+        return (
+          <li key={s.key} className="flex items-center" aria-current={state === "work" || state === "wait" ? "step" : undefined}>
+            <span className={`chip border !text-[11.5px] ${tone}`} title={state}>{state === "done" ? "✓ " : ""}{s.label}</span>
+            {i < FLOW.length - 1 && <span aria-hidden="true" className="text-dim text-[11px] px-0.5">›</span>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export function TracePanel({ live, focus }: { live: any; focus?: string | null }) {
+  const all = live.traces || [];
+  const d = focus ? live.disruptions?.[focus] : null;
+  const [mine, setMine] = useState(false);
+  const traces = mine && d ? all.filter((t: any) => t.disruption_id === d.id) : all;
   return (
     <section className="panel p-4 flex flex-col xl:h-[560px]" aria-labelledby="trace-h">
       <div className="flex items-baseline justify-between mb-1">
         <h2 id="trace-h" className="panel-h">What the agents are doing</h2>
         <span className="text-[12px] text-dim">{traces.length} steps</span>
       </div>
-      <p className="text-[12.5px] text-dim mb-2"><span className="text-ai">✦</span> marks a step reasoned by Gemini</p>
+      <AgentFlow d={d} traces={all} />
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <p className="text-[12.5px] text-dim"><span className="text-ai">✦</span> marks a step reasoned by Gemini</p>
+        {d && (
+          <label className="flex items-center gap-1.5 text-[12px] text-dim cursor-pointer">
+            <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> This event only
+          </label>
+        )}
+      </div>
       <ol className="flex-1 overflow-auto scroll-thin space-y-2.5 pr-1 max-h-[420px] xl:max-h-none">
         {traces.length === 0 && <li className="text-[13px] text-dim py-2">Watching weather, flight status and track sensors.</li>}
         {traces.map((t: any, i: number) => (
@@ -88,13 +144,32 @@ function Spark({ values, nominal, bad }: { values: number[]; nominal: number; ba
 
 export function AssetPanel({ live }: { live: any }) {
   const assets = live.assets || [];
+  const pred: Record<string, any> = {};
+  for (const p of live.predictions || []) pred[p.asset_id] = p;
+  const warnings = live.predictions || [];
   return (
+    <div className="space-y-3">
+      {warnings.length > 0 && (
+        <div role="status" className="rounded-xl border border-ai/60 bg-ai/10 px-3 py-2 text-[14px]">
+          <b className="text-aifg">Early warning.</b> The Sentinel sees {warnings.length === 1 ? "an asset" : `${warnings.length} assets`} trending toward failure before any alarm has fired:
+          <ul className="mt-1 space-y-0.5">
+            {warnings.map((p: any) => (
+              <li key={p.asset_id} className="text-fg2">
+                <b className="text-fg">{p.name}</b>: {p.metric} at {p.deviation_pct}% of the alarm threshold, crossing in about <b className="num">{p.eta_s} s</b>
+                {p.eta_sim_min ? <span className="text-dim"> (≈{p.eta_sim_min} sim min)</span> : null}. Trend fit R² {p.confidence}.
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-2">
       {assets.map((a: any) => {
         const bad = a.mode === "degrading" || a.mode === "failed";
         const h = a.health_live ?? a.health;
+        const p = pred[a.id];
         return (
-          <div key={a.id} className={`rounded-xl border p-3 ${bad ? "border-warn/50 bg-warn/5" : "border-line"}`}>
+          <div key={a.id} className={`rounded-xl border p-3 ${p ? "border-ai/60 bg-ai/5" : bad ? "border-warn/50 bg-warn/5" : "border-line"}`}>
+            {p && <div className="chip border border-ai/60 text-aifg mb-1.5">Predicted failure in ~{p.eta_s} s</div>}
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[12px] font-semibold truncate">{a.name}</div>
@@ -112,6 +187,7 @@ export function AssetPanel({ live }: { live: any }) {
           </div>
         );
       })}
+    </div>
     </div>
   );
 }

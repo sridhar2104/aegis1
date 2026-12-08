@@ -47,6 +47,31 @@ def apply_update(twin, orch, name: str) -> dict:
     raise KeyError(name)
 
 
+REOPEN_EXTEND_MIN = (15, 60)  # how far a closure is pushed back when the runway isn't certified yet (min, max)
+
+
+def gate_reopening(twin, orch) -> None:
+    """A1: a closed airport reopens only when its runway work order is resolved (inspected, swept, friction tested),
+    never just because the planned closure time ran out. Called on every feed tick."""
+    now = twin.sim_now()
+    for d in list(twin.disruptions.values()):
+        if d.get("profile") != "air_closure" or d.get("status") != "recovering":
+            continue
+        wo = twin.work_orders.get(d.get("work_order") or "")
+        if not wo or wo["status"] == "resolved" or now < d["start"] + d["est_duration"] - 5:
+            continue
+        lo, hi = REOPEN_EXTEND_MIN
+        extra = round(max(lo, min(hi, (wo.get("p50_at") or now) - now)))
+        new = round(now - d["start"] + extra)
+        twin.log("guardrail", "reopening_blocked", {"work_order": wo["id"], "old_duration": d["est_duration"],
+                                                    "new_duration": new}, d["id"])
+        bus.trace("Guardrail", f"{d.get('station')} is due to reopen but work order {wo['id']} ({wo.get('fault_label')}) "
+                               f"is still {wo['status'].replace('_', ' ')}: runway not certified serviceable", disruption_id=d["id"],
+                  level="warn")
+        orch.replan(d["id"], {"est_duration": new, "p90_duration": new + 15},
+                    f"Runway not certified serviceable (work order {wo['id']} open) — closure extended {extra} min")
+
+
 def work_order_resolved(twin, orch, wo_id: str) -> dict:
     wo = twin.work_orders[wo_id]
     wo["status"] = "resolved"

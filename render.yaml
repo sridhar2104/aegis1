@@ -19,6 +19,8 @@ services:
         value: "*"
       - key: PORTAL_BASE_URL
         sync: false          # set to your Vercel URL, e.g. https://aegis.vercel.app
+      - key: AEGIS_USERS
+        sync: false          # user:password:role:Name;...  without it the public demo logins (controller/controller) work
       - key: GEMINI_API_KEY
         sync: false          # optional; agents fall back to rules without it
       - key: LIVE_WEATHER

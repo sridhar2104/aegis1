@@ -10,6 +10,7 @@ import json
 from collections import defaultdict
 from statistics import median
 
+from .. import rules
 from ..bus import bus
 from ..data.seed import AIRPORTS, RAIL
 from ..llm import llm
@@ -36,6 +37,10 @@ def detect(twin) -> list[dict]:
             rules.append(f"WMO code {wx} (thunderstorm)")
         if len(rules) >= 2 or wx >= 96:
             signals.append({"kind": "weather", "key": key, "station": code, "readings": dict(w), "rules": rules})
+            continue
+        lim = weather_limits(code, w)
+        if lim and f"wx-cap:{code}" not in twin.active_keys:
+            signals.append({"kind": "weather_limits", "key": f"wx-cap:{code}", "station": code, "readings": dict(w), **lim})
     for a in twin.world["assets"]:
         key = f"asset:{a['id']}"
         if key in twin.active_keys:
@@ -59,6 +64,91 @@ def detect(twin) -> list[dict]:
                             "rules": [f"{a['metric']} deviates >15% from nominal {nominal}{a['unit']}", f"z-score {z:.1f}"]})
     signals += _status_signals(twin)
     return signals
+
+
+PREDICT_WINDOW = 12      # readings (2 s apart) used for the trend
+PREDICT_HORIZON = 90     # ticks (3 min real time): only warn about failures this close
+
+
+def _breach_dev(a: dict) -> float:
+    """Absolute deviation from nominal at which detect() fires for this asset."""
+    return 6.0 if a["kind"] == "ils" else 0.15 * abs(a["nominal"])
+
+
+def predict(twin) -> list[dict]:
+    """Early warning: fit a straight line to each healthy-looking asset's recent deviation from nominal and estimate
+    when it will cross the failure threshold. Runs every tick; traces each asset once per warning."""
+    out = []
+    seen = getattr(twin, "predicted", set())
+    for a in twin.world["assets"]:
+        aid = a["id"]
+        hist = list(twin.asset_hist[aid])[-PREDICT_WINDOW:]
+        if f"asset:{aid}" in twin.active_keys or twin.asset_modes[aid].get("mode") == "failed" or len(hist) < 8:
+            seen.discard(aid)
+            continue
+        dev = [abs(x - a["nominal"]) for x in hist]
+        n = len(dev)
+        xm, ym = (n - 1) / 2, sum(dev) / n
+        sxx = sum((i - xm) ** 2 for i in range(n))
+        slope = sum((i - xm) * (d - ym) for i, d in enumerate(dev)) / sxx
+        now_dev = ym + slope * (n - 1 - xm)
+        thr, noise = _breach_dev(a), a.get("noise") or 1e-6
+        # a real trend, not sensor noise: rising, already several sigma off, and a steady line
+        ss_tot = sum((d - ym) ** 2 for d in dev) or 1e-9
+        r2 = 1 - sum((d - (ym + slope * (i - xm))) ** 2 for i, d in enumerate(dev)) / ss_tot
+        if slope <= 0 or now_dev < 4 * noise or now_dev >= thr or r2 < 0.6:
+            seen.discard(aid)
+            continue
+        ticks = (thr - now_dev) / slope
+        if ticks > PREDICT_HORIZON:
+            continue
+        p = {"asset_id": aid, "name": a["name"], "kind": a["kind"], "station": a["station"], "segment": a.get("segment"),
+             "metric": a["metric"], "unit": a["unit"], "value": hist[-1], "nominal": a["nominal"],
+             "deviation_pct": round(100 * now_dev / thr), "eta_s": round(ticks * 2),
+             "eta_sim_min": round(ticks * 2 * twin.rate / 60, 1), "confidence": round(r2, 2)}
+        out.append(p)
+        if aid not in seen:
+            seen.add(aid)
+            twin.log("agent:sentinel", "failure_predicted", {k: p[k] for k in ("asset_id", "eta_s", "deviation_pct")})
+            bus.trace(AGENT, f"Early warning: {a['name']} {a['metric']} trending toward failure — at "
+                             f"{p['deviation_pct']}% of the alarm threshold, crossing in ~{p['eta_s']} s "
+                             f"(trend fit R² {p['confidence']}). Send a maintainer before it fails.", level="warn")
+    twin.predicted = seen
+    return sorted(out, key=lambda p: p["eta_s"])
+
+
+def weather_limits(code: str, w: dict) -> dict | None:
+    """A7: no storm, but the runway can't be used at the normal rate: visibility under the low-visibility threshold,
+    or a crosswind above the company limit. Visibility under the landing minima stops arrivals altogether."""
+    vis = w.get("visibility_m") or 9999
+    gust = w.get("gust_kt") or w.get("wind_kt") or 0
+    xw = rules.crosswind_kt(gust, w.get("wind_dir") or 0, rules.RUNWAY_HEADING.get(code, 0))
+    minima = rules.LANDING_MINIMA_M.get(code, 550)
+    found = []
+    if vis < minima:
+        found.append(f"visibility {vis:.0f} m below landing minima {minima} m")
+    elif vis < rules.LVP_VIS_M:
+        found.append(f"visibility {vis:.0f} m < {rules.LVP_VIS_M} m: low-visibility procedures")
+    if xw > rules.CROSSWIND_LIMIT_KT:
+        found.append(f"crosswind {xw:.0f} kt on runway {rules.RUNWAY_HEADING.get(code, 0) // 10:02d} > "
+                     f"{rules.CROSSWIND_LIMIT_KT} kt limit")
+    return {"rules": found, "below_minima": vis < minima, "crosswind_kt": round(xw)} if found else None
+
+
+def _limits_fallback(sig: dict) -> dict:
+    w = sig["readings"]
+    fog = (w.get("visibility_m") or 9999) < rules.LVP_VIS_M
+    dur = 150 if fog else 90
+    what = "dense fog" if fog else f"a {sig['crosswind_kt']} kt crosswind"
+    if sig["below_minima"]:
+        summary = (f"{what.capitalize()} at {AIRPORTS[sig['station']][0]} has taken visibility below the landing minima. "
+                   f"No arrivals until it lifts, expected in ~{dur} min.")
+    else:
+        summary = (f"{what.capitalize()} at {AIRPORTS[sig['station']][0]}: the airport stays open but the arrival rate is cut "
+                   f"(one of our arrivals every {rules.LVP_ARR_SPACING} min) for ~{dur} min.")
+    return {"severity": "high" if sig["below_minima"] else "medium", "est_duration_min": dur,
+            "p90_duration_min": round(dur * 1.5 / 5) * 5, "confidence": 0.8, "summary": summary,
+            "operational_impact": "runway_closure" if sig["below_minima"] else "capacity_reduction"}
 
 
 LATE_MIN = 25  # a trip is "late" when the status feed reports this much delay no known disruption explains
@@ -174,6 +264,17 @@ def classify(twin, sig: dict, did: str | None = None) -> dict:
             "\"p90_duration_min\": int, \"confidence\": float 0-1, \"summary\": \"2 sentences for controllers, name the likely cause\", "
             "\"operational_impact\": \"capacity_reduction|corridor_block\"}"
         )
+    elif sig["kind"] == "weather_limits":
+        fb = lambda: _limits_fallback(sig)  # noqa: E731
+        prompt = (
+            "You are an aviation operations meteorologist for an Indian airline OCC. Fog or crosswind is limiting "
+            "runway use; there is no thunderstorm.\n"
+            f"Station: {sig['station']} ({AIRPORTS[sig['station']][0]}). Current sim time {hhmm(now)}.\n"
+            f"Readings: {json.dumps(sig['readings'])}\nRules fired: {sig['rules']}\n"
+            "Return JSON: {\"severity\": \"low|medium|high|critical\", \"est_duration_min\": int (how long it lasts, 30-240), "
+            "\"p90_duration_min\": int, \"confidence\": float 0-1, \"summary\": \"2 sentences for controllers\", "
+            "\"operational_impact\": \"runway_closure|capacity_reduction\"}"
+        )
     elif sig["kind"] == "weather":
         fb = lambda: _weather_fallback(sig, now)  # noqa: E731
         prompt = (
@@ -223,6 +324,14 @@ def classify(twin, sig: dict, did: str | None = None) -> dict:
         # late trains were already on the section, so the window opens ~45 min back to include them
         ev.update(start=round(now if sig["mode"] == "flight" else now - 45), readings={"late": [{k: r[k] for k in ("number", "reported_delay", "unexplained")} for r in sig["late"]],
                                               "median": sig["median"]})
+    elif sig["kind"] == "weather_limits":
+        st = sig["station"]
+        below = sig["below_minima"]
+        # kind "weather" so storm updates, the map and the crowd model treat it as weather; the profile decides the plan
+        ev = {"id": did, "kind": "weather", "station": st, "city": AIRPORTS[st][0], "segment": None, "reason_key": "weather",
+              "title": (f"Visibility below landing minima — {AIRPORTS[st][0]} arrivals stopped" if below
+                        else f"Low visibility / crosswind — {AIRPORTS[st][0]} arrival rate cut"),
+              "profile": "air_closure" if below else "air_capacity", "start": round(now), "readings": sig["readings"]}
     elif sig["kind"] == "weather":
         st = sig["station"]
         ev = {"id": did, "kind": "weather", "title": f"Severe thunderstorm — {AIRPORTS[st][0]} runway closure",

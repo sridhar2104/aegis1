@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { API, api, post } from "@/lib/api";
+import { api, download, post } from "@/lib/api";
 import { LANG, hhmm, inr, n, isPet, needLabel } from "@/lib/format";
 import { Camera, Download, Image as ImageIcon, Megaphone, PawPrint, Send, Smartphone, Timer, Video } from "lucide-react";
 import { useAuth } from "@/lib/auth";
@@ -235,12 +235,28 @@ export function Notifications({ live, onError }: { live: any; onError: (e: strin
   const stats = Object.values(live.notifStats || {}) as any[];
   const sig = stats.map((s) => `${s.disruption_id}:${s.revision}:${s.total}`).join("|");
   const qs = new URLSearchParams(Object.entries({ lang, category: cat, channel: chan, q: q.trim() }).filter(([, v]) => v)).toString();
+  // the export holds traveller contact details, so it needs the sign-in token (a plain link can't send it)
+  const downloadCsv = () => download(`/api/notifications.csv${qs ? `?${qs}` : ""}`, "aegis_notifications.csv").catch((e) => onError(e.message || String(e)));
+  const [summary, setSummary] = useState<any>(null);
+  const [reminding, setReminding] = useState(false);
+  useEffect(() => { api("/api/notifications/summary").then(setSummary).catch(() => {}); }, [sig, live.selfService?.length, reminding]);
+  const remind = async () => {
+    if (!window.confirm(`Send a reminder to ${n(summary?.waiting)} travellers who haven't accepted, changed or refunded yet?`)) return;
+    setReminding(true);
+    try {
+      await post("/api/notifications/remind", {});
+    } catch (e: any) {
+      onError(e.message);
+    } finally {
+      setReminding(false);
+    }
+  };
   useEffect(() => {
     const t = setTimeout(() => {
       api(`/api/notifications?limit=200${qs ? `&${qs}` : ""}`).then((r) => { setItems(r.items); setTotal(r.total); setMatched(r.matched ?? r.items.length); }).catch(() => {});
     }, 200);
     return () => clearTimeout(t);
-  }, [sig, qs, live.selfService?.length, live.liveDelivery?.ts]);
+  }, [sig, qs, live.selfService?.length, live.liveDelivery?.ts, summary?.reminders_sent]);
   const byLang: Record<string, number> = {};
   const byChan: Record<string, number> = {};
   const byCat: Record<string, number> = {};
@@ -277,6 +293,49 @@ export function Notifications({ live, onError }: { live: any; onError: (e: strin
         </div>
       )}
       {!total && <div className="text-sm text-dim p-4 text-center">Notifications go out the moment a controller approves a plan — priority passengers first, in each traveller's language.</div>}
+      {total > 0 && summary?.travellers > 0 && (
+        <section className="rounded-xl border border-line p-3" aria-labelledby="delivery-h">
+          <div className="flex flex-wrap items-center gap-2 mb-3">
+            <h3 id="delivery-h" className="panel-h">Delivery and response</h3>
+            <span className="text-[12px] text-dim">Answered = the traveller accepted, changed or refunded on their page</span>
+            {canSend && summary.waiting > 0 && (
+              <button className="btn !py-1 text-[13px] ml-auto" disabled={reminding} onClick={remind} title="One reminder each, priority passengers first">
+                <Send size={13} aria-hidden="true" /> {reminding ? "Sending…" : `Remind ${n(summary.waiting)} who haven’t answered`}
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[
+              ["Travellers told", n(summary.travellers), `${n(summary.delivered)} delivered`, ""],
+              ["Answered", `${Math.round((100 * summary.answered) / summary.travellers)}%`, `${n(summary.answered)} travellers`, "text-ok"],
+              ["Still waiting", n(summary.waiting), `${n(summary.waiting_priority)} priority`, summary.waiting_priority ? "text-caution" : ""],
+              ["Reminders sent", n(summary.reminders_sent), `${n(summary.messages)} messages in all`, ""],
+            ].map(([label, big, sub, tone]) => (
+              <div key={label} className="rounded-lg bg-panel2 px-3 py-2">
+                <div className="text-[12px] text-dim">{label}</div>
+                <div className={`num text-[22px] leading-tight ${tone}`}>{big}</div>
+                <div className="text-[12px] text-dim">{sub}</div>
+              </div>
+            ))}
+          </div>
+          <div className="grid md:grid-cols-2 gap-x-6 gap-y-1 mt-3">
+            {[["By language", summary.by_lang], ["By channel", summary.by_channel]].map(([title, rows]: any) => (
+              <div key={title}>
+                <div className="text-[12px] text-dim mb-1">{title}: share answered</div>
+                {Object.entries(rows).sort((a: any, b: any) => b[1].sent - a[1].sent).map(([k, v]: any) => (
+                  <div key={k} className="flex items-center gap-2 text-[12px]">
+                    <span className="w-20">{LANG[k] || k}</span>
+                    <div className="flex-1 h-2 rounded bg-track" role="img" aria-label={`${v.answered} of ${v.sent} answered`}>
+                      <div className="h-2 rounded bg-ok" style={{ width: `${(100 * v.answered) / Math.max(1, v.sent)}%` }} />
+                    </div>
+                    <span className="num w-24 text-right text-dim">{n(v.answered)} / {n(v.sent)}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {total > 0 && (
         <div className="grid md:grid-cols-3 gap-3">
           <div className="rounded-xl border border-line p-3"><div className="panel-h mb-2">By language</div><Bar data={byLang} color="var(--color-ai)" /></div>
@@ -304,7 +363,7 @@ export function Notifications({ live, onError }: { live: any; onError: (e: strin
               <option value="sms">SMS</option>
               <option value="email">Email</option>
             </select>
-            <a href={`${API}/api/notifications.csv${qs ? `?${qs}` : ""}`} className="btn !py-1 text-[12px]" title="Every notification as a spreadsheet: who, what, when, channel"><Download size={13} aria-hidden="true" /> CSV</a>
+            <button type="button" onClick={downloadCsv} className="btn !py-1 text-[12px]" title="Every notification as a spreadsheet: who, what, when, channel"><Download size={13} aria-hidden="true" /> CSV</button>
             <div className="ml-auto flex gap-1">
               {["", "en", "hi", "ta", "te", "bn", "mr"].map((l) => (
                 <button key={l} onClick={() => setLang(l)} className={`chip border ${lang === l ? "border-act/60 text-actfg bg-act/10" : "border-line text-dim"}`}>{l ? LANG[l] : "All"}</button>

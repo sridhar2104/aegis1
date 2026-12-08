@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, post, WS_URL } from "./api";
+import { api, getToken, post, WS_URL } from "./api";
 
 export type Live = ReturnType<typeof useLive>;
 
@@ -15,6 +15,7 @@ export function useLive() {
   const [notifStats, setNotifStats] = useState<Record<string, any>>({});
   const [assetHist, setAssetHist] = useState<Record<string, number[]>>({});
   const [assets, setAssets] = useState<any[]>([]);
+  const [predictions, setPredictions] = useState<any[]>([]); // Sentinel early warnings: assets trending toward failure
   const [weather, setWeather] = useState<any>({});
   const [kpis, setKpis] = useState<any>({});
   const [simNow, setSimNow] = useState<number>(0);
@@ -43,6 +44,7 @@ export function useLive() {
       setSnap(s);
       setKpis(s.kpis);
       setAssets(s.assets);
+      setPredictions(s.predictions || []);
       setWeather(s.weather);
       setRate(s.rate);
       setPaused(s.paused);
@@ -91,7 +93,10 @@ export function useLive() {
     const connect = () => {
       const ws = new WebSocket(WS_URL);
       wsRef.current = ws;
-      ws.onopen = () => setConnected(true);
+      ws.onopen = () => {
+        ws.send(getToken() || ""); // first message signs the stream in (it carries traveller data)
+        setConnected(true);
+      };
       ws.onclose = () => {
         setConnected(false);
         if (!stop) retry = setTimeout(connect, 1500);
@@ -112,6 +117,7 @@ export function useLive() {
             setPaused(p.paused);
             setKpis(p.kpis);
             setWeather(p.weather);
+            setPredictions(p.predictions || []);
             setAssets((prev) => {
               const byId: Record<string, any> = {};
               for (const a of prev) byId[a.id] = a;
@@ -191,7 +197,8 @@ export function useLive() {
   }, [refresh]);
 
   return {
-    snap, connected, traces, disruptions, impacts, plans, workOrders, notifStats, assetHist, assets, weather,
+    snap, connected, traces, disruptions, impacts, plans, workOrders, notifStats, assetHist, assets, weather, predictions,
+    conflicts: (snap?.conflicts || []) as any[], // refreshed with the 8 s state poll
     kpis, simNow, rate, paused, approvalFlag, selfService, lastExec, liveDelivery, handoffs, refresh, setClock, setPlans,
   };
 }

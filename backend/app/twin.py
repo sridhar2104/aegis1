@@ -58,7 +58,10 @@ class Twin:
                                                  for a in self.world["assets"]}
             self.asset_hist: dict[str, deque] = {a["id"]: deque(maxlen=60) for a in self.world["assets"]}
             self.active_keys: set[str] = set()       # dedupe keys for sentinel ("weather:DEL")
-            self.reserves_used: dict[str, dict] = {}   # disruption_id -> {station: n}
+            self.predicted: set[str] = set()         # assets with an early-failure warning already traced
+            self.predictions: list[dict] = []        # latest Sentinel.predict() output, for the snapshot
+            self.reserves_used: dict[str, dict] = {}   # disruption_id -> {"station/type family": n}
+            self.spares_used: dict[str, str] = {}      # disruption_id -> standby aircraft registration
             self.kpi = {"decisions": 0, "decision_secs": [], "savings": 0.0, "notified": 0,
                         "self_service": 0, "reaccommodated": 0, "rebook_needed": 0}
             self.selfservice_events: deque = deque(maxlen=200)
@@ -199,7 +202,7 @@ class Twin:
                 "disruptions": [self.disruption_summary(d) for d in self.disruptions.values()],
                 "work_orders": list(self.work_orders.values()),
                 "assets": [{**a, **self.asset_modes[a["id"]]} for a in w["assets"]],
-                "weather": self.weather, "weather_source": self.weather_source,
+                "weather": self.weather, "weather_source": self.weather_source, "predictions": self.predictions,
                 "kpis": self.kpis(), "counts": {
                     "flights": sum(1 for t in w["trips"].values() if t["mode"] == "flight"),
                     "trains": sum(1 for t in w["trips"].values() if t["mode"] == "train"),
@@ -212,7 +215,7 @@ class Twin:
         keys = ["id", "kind", "title", "station", "segment", "city", "severity", "start", "est_duration",
                 "p90_duration", "confidence", "status", "revision", "summary", "detected_ts", "approved_ts",
                 "active_plan", "pending_plans", "work_order", "impact_summary", "source", "replan_diff", "thread_id",
-                "profile", "vehicle", "asset_id", "reason_key"]
+                "profile", "vehicle", "asset_id", "reason_key", "countersign"]
         return {k: d.get(k) for k in keys}
 
     def kpis(self) -> dict:

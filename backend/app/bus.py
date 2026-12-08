@@ -8,6 +8,7 @@ import json
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 from typing import Any
 
 
@@ -18,12 +19,22 @@ class Bus:
         self.recent: deque = deque(maxlen=500)
         self.traces: deque = deque(maxlen=400)
         self._lock = threading.Lock()
+        self._local = threading.local()
+
+    @contextmanager
+    def muted(self):
+        """Inside this block, traces from this thread are dropped (what-if runs must not look like real decisions)."""
+        self._local.muted = True
+        try:
+            yield
+        finally:
+            self._local.muted = False
 
     def attach_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         self.loop = loop
 
-    async def connect(self, ws) -> None:
-        await ws.accept()
+    def connect(self, ws) -> None:
+        """Add an accepted, signed-in socket to the broadcast list."""
         self.clients.add(ws)
 
     def disconnect(self, ws) -> None:
@@ -59,6 +70,8 @@ class Bus:
 
     def trace(self, agent: str, message: str, source: str = "rules", data: Any = None,
               disruption_id: str | None = None, level: str = "info") -> None:
+        if getattr(self._local, "muted", False):
+            return
         t = {
             "agent": agent,
             "message": message,

@@ -20,6 +20,7 @@ import time
 import traceback
 from typing import Any, TypedDict
 
+from . import engine, guardrails, rules
 from .agents import comms, critic, impact, infra, planner, sentinel
 from .bus import bus
 from .config import settings
@@ -140,7 +141,9 @@ def critic_node(state: RecoveryState) -> dict:
     bus.emit("disruption", twin.disruption_summary(d))
     best = twin.plans[res["recommended"]]
     upd: dict[str, Any] = {"recommended": res["recommended"]}
-    if settings.auto_approve_low and ev.get("severity") == "low" and best["confidence"]["score"] >= 0.85:
+    if (settings.auto_approve_low and ev.get("severity") == "low" and best["confidence"]["score"] >= 0.85
+            and best["strategy"] != "rail_manual"  # needs a written authority from a person
+            and not guardrails.plan_problems(twin, best)):
         upd["auto_decision"] = {"action": "approve", "plan_id": res["recommended"], "controller": "auto-policy",
                                 "reason": "Low severity & confidence ≥ 85% (autonomy level 2)"}
     return upd
@@ -186,9 +189,14 @@ def execute_node(state: RecoveryState) -> dict:
         twin.apply_overlay(did, plan["est"], bookings_overlay)
         used: dict[str, int] = {}
         for cs, tid in plan["reserve_from"].items():
-            st = twin.world["trips"][tid]["origin"]
-            used[st] = used.get(st, 0) + 1
+            t = twin.world["trips"][tid]
+            k = engine.reserve_key(t["origin"], t["vtype"])
+            used[k] = used.get(k, 0) + 1
         twin.reserves_used[did] = used
+        if plan.get("spare"):
+            twin.spares_used[did] = plan["spare"]
+        else:
+            twin.spares_used.pop(did, None)
         for pid in d.get("pending_plans", []):
             twin.plans[pid]["status"] = "approved" if pid == plan["id"] else "not_selected"
         prev_active = d.get("active_plan")
@@ -214,7 +222,8 @@ def execute_node(state: RecoveryState) -> dict:
         d["reacc_counts"] = (same, need)
     appr = {"id": new_id("APR"), "disruption_id": did, "plan_id": plan["id"], "controller": dec.get("controller", "controller"),
             "decision": "approve", "reason": dec.get("reason", ""), "data": {"revision": plan["revision"],
-                                                                          "recommended": d.get("recommended") == plan["id"]},
+                                                                          "recommended": d.get("recommended") == plan["id"],
+                                                                          "authority_ref": dec.get("authority_ref")},
             "ts": time.time()}
     try:
         get_db().upsert("approvals", appr)
@@ -301,11 +310,12 @@ def plans_payload(did: str) -> dict:
         p = twin.plans[pid]
         out.append({k: p.get(k) for k in ("id", "label", "title", "tagline", "strategy", "revision", "kpis", "cost_breakdown",
                                            "action_counts", "confidence", "radar", "pareto", "recommended", "explanation",
-                                           "pros", "cons", "status", "score", "explanation_source", "allow_rail", "cancelled")}
+                                           "pros", "cons", "status", "score", "explanation_source", "allow_rail", "cancelled",
+                                           "spare", "infeasible")}
                    | {"actions": p["actions"][:30]})
     return {"disruption_id": did, "revision": d.get("revision", 1), "plans": out, "headline": d.get("headline"),
             "weights": d.get("weights"), "diff": d.get("replan_diff"), "status": d.get("status"),
-            "active_plan": d.get("active_plan"), "recommended": d.get("recommended")}
+            "active_plan": d.get("active_plan"), "recommended": d.get("recommended"), "countersign": d.get("countersign")}
 
 
 # ----------------------------------------------------------------------------- runners
@@ -413,6 +423,7 @@ class Orchestrator:
     def __init__(self, force_mini: bool = False) -> None:
         self.runner = MiniRunner() if (force_mini or not HAVE_LANGGRAPH) else LangGraphRunner()
         self.lock = threading.Lock()
+        self.decide_lock = threading.Lock()
 
     @property
     def kind(self) -> str:
@@ -441,10 +452,47 @@ class Orchestrator:
         self._bg(self.runner.start, tid, {"disruption_id": did, "revision": 1, "thread_id": tid, "signal": signal}, sync=sync)
         return did
 
-    def decide(self, did: str, decision: dict, sync: bool = False) -> None:
+    def decide(self, did: str, decision: dict, sync: bool = False) -> str:
+        """Returns "accepted", or "awaiting_countersign" when a supervisor must approve too."""
+        # S5: two people deciding at the same moment: the second one sees the status the first one set and is refused
+        with self.decide_lock:
+            return self._decide(did, decision, sync)
+
+    def _decide(self, did: str, decision: dict, sync: bool) -> str:
         d = twin.disruptions[did]
         if d.get("status") != "awaiting_approval":
             raise ValueError(f"disruption {did} is not awaiting approval (status {d.get('status')})")
+        if decision.get("action") == "approve":
+            plan = twin.plans[decision["plan_id"]]
+            problems = guardrails.plan_problems(twin, plan)
+            if plan["strategy"] == "rail_manual" and not (decision.get("authority_ref") or "").strip():
+                # A10: trains pass a failed signal only on a written authority; its number goes in the audit log
+                problems.append(f"Manual line-clear working needs the {rules.LINE_CLEAR_FORM} authority number "
+                                "issued by the station master.")
+            if problems:
+                twin.log("guardrail", "approval_blocked", {"plan": decision["plan_id"], "problems": problems}, did)
+                bus.trace("Guardrail", "Approval blocked: " + " ".join(problems), disruption_id=did, level="warn")
+                raise ValueError("This plan can't run: " + " ".join(problems))
+            # S4: a large plan needs two people: the first approval asks, a supervisor (another person) countersigns
+            why = rules.needs_second_approval(plan["kpis"])
+            if why:
+                who = decision.get("controller", "controller")
+                first = d.get("countersign")
+                if not first or first["plan_id"] != plan["id"]:
+                    d["countersign"] = {"plan_id": plan["id"], "label": plan["label"], "by": who, "why": why,
+                                        "ts": time.time()}
+                    twin.log(f"human:{who}", "approval_requested_countersign", {"plan": plan["id"], "why": why}, did)
+                    bus.trace("Guardrail", f"{who} approved {plan['label']} · {plan['title']}; {why}, so a supervisor "
+                                           "must countersign before it runs", disruption_id=did, level="warn")
+                    bus.emit("plans", plans_payload(did))
+                    bus.emit("disruption", twin.disruption_summary(d))
+                    return "awaiting_countersign"
+                if decision.get("role") not in (None, "supervisor"):
+                    raise ValueError(f"Waiting for a supervisor to countersign ({why}).")
+                if first["by"] == who:
+                    raise ValueError(f"{who} already approved this plan; a different supervisor must countersign.")
+                decision["countersign_of"] = first["by"]
+        d.pop("countersign", None)
         # the critic publishes plans a moment before the graph parks at the interrupt — wait for it
         for _ in range(100):
             if self.runner.is_waiting(d["thread_id"]):
@@ -456,6 +504,7 @@ class Orchestrator:
         twin.log(f"human:{decision.get('controller', 'controller')}", f"decision:{decision.get('action')}",
                  {k: v for k, v in decision.items() if k != "controller"}, did)
         self._bg(self.runner.resume, d["thread_id"], decision, sync=sync)
+        return "accepted"
 
     def replan(self, did: str, event_changes: dict, reason: str, hint_fault: str | None = None,
                skip_triage: bool = True, sync: bool = False) -> None:

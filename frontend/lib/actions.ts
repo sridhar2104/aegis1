@@ -18,3 +18,10 @@ export function elapsed(sinceEpochSecs?: number | null, nowMs = Date.now()): str
   const ss = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
+
+/** Manual line-clear working runs only on a written authority: ask for its number. null = the controller cancelled. */
+export function withAuthority(strategy: string, body: Record<string, any>): Record<string, any> | null {
+  if (strategy !== "rail_manual") return body;
+  const ref = window.prompt("Manual line-clear working needs the T/369(3b) authority number issued by the station master:");
+  return ref && ref.trim() ? { ...body, authority_ref: ref.trim() } : null;
+}

@@ -5,13 +5,13 @@ import PlansPanel from "@/components/PlansPanel";
 import { AssetPanel, DisruptionList, TracePanel } from "@/components/SidePanels";
 import { AuditPanel, CrowdPanel, ImpactPanel, Notifications, WorkOrders } from "@/components/Tabs";
 import { PhaseRail, ScenarioPanel, Toast, TopBar } from "@/components/TopBar";
-import { ApprovalBanner, ConnectionBanner, HelpDeskBanner, ShortcutHelp } from "@/components/Alerts";
+import { ApprovalBanner, ConnectionBanner, HelpDeskBanner, ShortcutHelp, ToastStack, useEventAlerts } from "@/components/Alerts";
 import { DemoCaption, useDemo } from "@/components/Demo";
 import { TimelinePanel } from "@/components/Timeline";
 import { HelpDesk } from "@/components/HelpDesk";
 import Waking from "@/components/Waking";
 import { SignInScreen } from "@/components/SignIn";
-import { decide, recommendedPlan } from "@/lib/actions";
+import { decide, recommendedPlan, withAuthority } from "@/lib/actions";
 import { AuthProvider, useAuth, useAuthState } from "@/lib/auth";
 import { useLive } from "@/lib/useLive";
 
@@ -41,6 +41,7 @@ function ControlTower() {
   const [err, setErr] = useState<string | null>(null);
   const [help, setHelp] = useState(false);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const alerts = useEventAlerts(live);
 
   const ds = useMemo(() => (Object.values(live.disruptions) as any[]).sort((a, b) => (b.detected_ts || 0) - (a.detected_ts || 0)), [live.disruptions]);
   const demo = useDemo(live, { setTab, setSelected, onError: setErr, controller: auth.user?.name || "controller", canReset: auth.can("supervisor") });
@@ -74,7 +75,8 @@ function ControlTower() {
     openTab("plans");
     if (!window.confirm(`Approve plan ${p.label} · ${p.title} for “${d.title}” and notify every affected traveller?`)) return;
     try {
-      await decide(d.id, { action: "approve", plan_id: p.id, reason: "AI recommendation accepted (keyboard)" });
+      const body = withAuthority(p.strategy, { action: "approve", plan_id: p.id, reason: "AI recommendation accepted (keyboard)" });
+      if (body) await decide(d.id, body);
     } catch (e: any) {
       setErr(e.message || String(e));
     }
@@ -138,7 +140,7 @@ function ControlTower() {
 
   return (
     <div>
-      <TopBar live={live} onError={setErr} onHelp={() => setHelp(true)} />
+      <TopBar live={live} onError={setErr} onHelp={() => setHelp(true)} alerts={alerts} />
       <ConnectionBanner connected={live.connected} />
       <ApprovalBanner live={live} onReview={(did) => { setSelected(did); openTab("plans"); }} />
       {tab !== "helpdesk" && <HelpDeskBanner waiting={live.handoffs.waiting} onOpen={() => openTab("helpdesk")} />}
@@ -156,7 +158,7 @@ function ControlTower() {
                 <NetworkMap live={live} focus={selected} />
               </div>
               <div className="order-3">
-                <TracePanel live={live} />
+                <TracePanel live={live} focus={selected} />
               </div>
             </div>
 
@@ -201,6 +203,7 @@ function ControlTower() {
         </footer>
       </main>
       <ShortcutHelp open={help} onClose={() => setHelp(false)} />
+      <ToastStack alerts={alerts} onReview={(did) => { setSelected(did); openTab("plans"); }} />
       <DemoCaption demo={demo} />
       <Toast msg={err} onClose={() => setErr(null)} />
     </div>

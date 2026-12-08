@@ -44,3 +44,16 @@ export async function api<T = any>(path: string, init?: RequestInit & { json?: a
 }
 
 export const post = <T = any>(path: string, json: any = {}) => api<T>(path, { method: "POST", json });
+
+/** Save a staff-only file (CSV, report): a plain link can't send the sign-in token, so fetch it and hand over a blob. */
+export async function download(path: string, filename: string) {
+  const token = getToken();
+  const r = await fetch(API + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!r.ok) throw new Error(r.status === 401 ? "Sign in again to download." : `Download failed (${r.status})`);
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}

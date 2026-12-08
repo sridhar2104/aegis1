@@ -54,6 +54,7 @@ export function useAuthState(): AuthState {
     setUser(r.user);
   }, []);
   const logout = useCallback(() => {
+    post("/api/auth/logout", {}).catch(() => {}); // void the token on the server too, then forget it here
     setToken(null);
     setUser(null);
   }, []);

@@ -99,8 +99,116 @@ export function ApprovalBanner({ live, onReview }: { live: any; onReview: (did: 
   );
 }
 
+type Toast = { id: string; tone: "warn" | "caution" | "ok" | "ai"; title: string; body: string; did?: string };
+const TONE: Record<Toast["tone"], string> = {
+  warn: "border-l-warn text-warnfg", caution: "border-l-caution text-cautionfg", ok: "border-l-ok text-okfg", ai: "border-l-ai text-aifg",
+};
+const MUTE_KEY = "aegis-alerts-muted";
+
+/** Short tones: three for a decision, one for information. Silently skipped if audio is blocked. */
+let audio: AudioContext | null = null;
+function chime(urgent: boolean) {
+  try {
+    audio = audio || new AudioContext();
+    const ctx = audio;
+    (urgent ? [880, 660, 880] : [660]).forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      const t = ctx.currentTime + i * 0.16;
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.12, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+      o.connect(g).connect(ctx.destination);
+      o.start(t);
+      o.stop(t + 0.15);
+    });
+  } catch {
+    /* no audio device or autoplay policy */
+  }
+}
+
+/**
+ * Watches the live state for moments that need eyes: a new event, a decision waiting, an early failure warning,
+ * a plan running. Shows a toast; with sound on, also chimes and, when the tab is hidden, raises a browser notification.
+ */
+export function useEventAlerts(live: any) {
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [muted, setMuted] = useState(true);
+  const mutedRef = useRef(true);
+  const seen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    mutedRef.current = localStorage.getItem(MUTE_KEY) !== "0";
+    setMuted(mutedRef.current);
+  }, []);
+
+  const push = (t: Toast, urgent = false) => {
+    setToasts((xs) => [t, ...xs.filter((x) => x.id !== t.id)].slice(0, 4));
+    setTimeout(() => setToasts((xs) => xs.filter((x) => x.id !== t.id)), urgent ? 15000 : 8000);
+    if (mutedRef.current) return;
+    chime(urgent);
+    if (document.hidden && "Notification" in window && Notification.permission === "granted") new Notification(`AEGIS · ${t.title}`, { body: t.body, tag: t.id });
+  };
+
+  useEffect(() => {
+    if (!live.snap) return;
+    const ds = Object.values(live.disruptions || {}) as any[];
+    const keys: [string, any][] = [
+      ...ds.filter((d) => d.severity).map((d): [string, any] => [`d:${d.id}`, d]),
+      ...ds.filter((d) => d.status === "awaiting_approval").map((d): [string, any] => [`a:${d.id}:${d.revision}`, d]),
+      ...(live.predictions || []).map((p: any): [string, any] => [`p:${p.asset_id}`, p]),
+      ...(live.lastExec ? [[`x:${live.lastExec.plan_id}`, live.lastExec] as [string, any]] : []),
+    ];
+    if (!seen.current) { // first look after load: what is already there is not news
+      seen.current = new Set(keys.map(([k]) => k));
+      return;
+    }
+    for (const [k, v] of keys) {
+      if (seen.current.has(k)) continue;
+      seen.current.add(k);
+      if (k.startsWith("d:")) push({ id: k, tone: v.severity === "critical" || v.severity === "high" ? "warn" : "caution", title: "New disruption detected", body: `${v.title} (${v.severity})`, did: v.id });
+      else if (k.startsWith("a:")) push({ id: k, tone: "caution", title: "Decision needed", body: `Recovery plans are ready for ${v.title}`, did: v.id }, true);
+      else if (k.startsWith("p:")) push({ id: k, tone: "ai", title: "Early warning", body: `${v.name}: failure expected in about ${v.eta_s} s` });
+      else push({ id: k, tone: "ok", title: "Plan running", body: `${v.label} · ${v.title} approved; travellers are being told`, did: v.disruption_id });
+    }
+  }, [live.snap, live.disruptions, live.predictions, live.lastExec]);
+
+  const toggleMute = () => {
+    mutedRef.current = !mutedRef.current;
+    setMuted(mutedRef.current);
+    localStorage.setItem(MUTE_KEY, mutedRef.current ? "1" : "0");
+    if (!mutedRef.current) {
+      chime(false); // also unlocks audio: this click is the user gesture browsers require
+      if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
+    }
+  };
+  return { toasts, muted, toggleMute, dismiss: (id: string) => setToasts((xs) => xs.filter((x) => x.id !== id)) };
+}
+
+export function ToastStack({ alerts, onReview }: { alerts: ReturnType<typeof useEventAlerts>; onReview: (did: string) => void }) {
+  return (
+    <div className="fixed right-4 top-20 z-50 flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2" role="region" aria-label="Alerts" aria-live="polite">
+      {alerts.toasts.map((t) => (
+        <div key={t.id} className={`panel-raised !rounded-xl border-l-4 px-3.5 py-2.5 slide-in ${TONE[t.tone]}`}>
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="font-bold text-[14px]">{t.title}</div>
+              <div className="text-[13px] text-fg2 leading-snug">{t.body}</div>
+            </div>
+            <button className="btn btn-ghost !px-1 !py-0.5" aria-label="Dismiss" onClick={() => alerts.dismiss(t.id)}><X size={14} /></button>
+          </div>
+          {t.did && <button className="btn !py-0.5 !px-2 mt-1.5 text-[12px]" onClick={() => { onReview(t.did!); alerts.dismiss(t.id); }}>Open</button>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export const SHORTCUTS: [string, string][] = [
   ["A", "Approve the recommended plan for the selected event"],
+  ["M", "Re-plan with your priorities and protected flights"],
+  ["R", "Reject every plan (supervisor)"],
+  ["C", "Jump to the plan comparison"],
   ["1 – 9", "Switch workspace tab"],
   ["J / K", "Next / previous event"],
   ["/", "Ask AEGIS why"],

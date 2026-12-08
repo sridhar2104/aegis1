@@ -1,9 +1,41 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
-import { post } from "@/lib/api";
-import { decide as sendDecision } from "@/lib/actions";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { download, post } from "@/lib/api";
+import { decide as sendDecision, withAuthority } from "@/lib/actions";
 import { useAuth } from "@/lib/auth";
 import { hhmm, inr, n, pct } from "@/lib/format";
+import { FileDown, TriangleAlert } from "lucide-react";
+import { PlanCompare, WhatIf } from "./PlanTools";
+
+// the critic's confidence formula: these weights times each component add up to the score
+const CONF_PARTS: [string, number, string][] = [
+  ["constraint_satisfaction", 0.35, "Constraints met"], ["data_freshness", 0.25, "Data freshness"],
+  ["forecast_certainty", 0.2, "Forecast certainty"], ["historical_similarity", 0.2, "Past cases"],
+];
+
+/** One bar = the confidence score, split into what each part contributes (weight × value). */
+function ConfStack({ c, color }: { c: any; color: string }) {
+  const comps = c?.components || {};
+  return (
+    <div>
+      <div className="flex h-2.5 rounded overflow-hidden bg-track" role="img"
+        aria-label={`Confidence ${Math.round((c?.score || 0) * 100)}%: ` + CONF_PARTS.map(([k, w, l]) => `${l} ${Math.round(w * (comps[k] || 0) * 100)} points`).join(", ")}>
+        {CONF_PARTS.map(([k, w, l], i) => (
+          <div key={k} title={`${l}: ${Math.round((comps[k] || 0) * 100)} × ${w} = ${Math.round(w * (comps[k] || 0) * 100)} pts`}
+            style={{ width: `${w * (comps[k] || 0) * 100}%`, background: color, opacity: 1 - i * 0.2, borderRight: "1px solid var(--color-panel)" }} />
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 mt-1 text-[11.5px] text-dim">
+        {CONF_PARTS.map(([k, w, l], i) => (
+          <span key={k} className={c?.weakest === k ? "text-caution" : ""}>
+            <i className="inline-block w-2 h-2 rounded-sm mr-1 align-middle" style={{ background: color, opacity: 1 - i * 0.2 }} />
+            {l} <span className="num">{Math.round(w * (comps[k] || 0) * 100)}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 // series colours come from the theme (deeper shades in light mode)
 const PLAN_COLORS = ["var(--plan-a)", "var(--plan-b)", "var(--plan-c)"];
@@ -96,6 +128,18 @@ export default function PlansPanel({ live, did, onError }: { live: any; did: str
   }, [payload?.revision, did]);
   useEffect(() => { setChat([]); setProtect([]); }, [did]);
 
+  // M re-plan, R reject, C compare: the handlers change every render, so the listener reads them from a ref
+  const keys = useRef<Record<string, () => void>>({});
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest("input, textarea, select, [contenteditable=true]")) return;
+      const fn = keys.current[e.key.toLowerCase()];
+      if (fn) { e.preventDefault(); fn(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const plans: any[] = payload?.plans || [];
   const awaiting = d?.status === "awaiting_approval";
   const best = useMemo(() => {
@@ -107,9 +151,29 @@ export default function PlansPanel({ live, did, onError }: { live: any; did: str
     return out;
   }, [plans]);
 
-  if (!did || !d) return <div className="text-sm text-dim p-6 text-center">Select a disruption to review its recovery plans.</div>;
-  if (!payload || plans.length === 0)
-    return <div className="text-sm text-dim p-6 text-center">{d.status === "rejected" ? "Plans rejected — manual control." : "Planner and Critic agents are building recovery options…"}</div>;
+  if (!did || !d) {
+    keys.current = {};
+    return <div className="text-sm text-dim p-6 text-center">Select a disruption to review its recovery plans. Simulate an event on the left to start.</div>;
+  }
+  if (!payload || plans.length === 0) {
+    keys.current = {};
+    if (d.status === "rejected") return <div className="text-sm text-dim p-6 text-center">Plans rejected — manual control.</div>;
+    return (
+      <div className="space-y-3" aria-busy="true">
+        <p className="text-[14px] text-dim">The Planner and Critic agents are building and scoring recovery options…</p>
+        <div className="grid md:grid-cols-3 gap-3">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="rounded-xl border border-line p-4 space-y-3">
+              <div className="flex justify-between"><div className="skeleton h-6 w-40" /><div className="skeleton h-12 w-12 !rounded-full" /></div>
+              <div className="skeleton h-2.5" />
+              {[0, 1, 2, 3, 4].map((j) => <div key={j} className="skeleton h-4" />)}
+              <div className="skeleton h-9" />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   const decide = async (body: any, key: string) => {
     setBusy(key);
@@ -136,6 +200,23 @@ export default function PlansPanel({ live, did, onError }: { live: any; did: str
   };
   const diff = payload.diff;
   const candidates = (impact?.affected_trips || []).filter((t: any) => t.mode === "flight").slice(0, 14);
+  const replan = () => decide({ action: "modify", protect, weights: Object.fromEntries(Object.entries(weights).map(([k, v]) => [k, v / 100])) }, "modify");
+  const reject = () => {
+    if (window.confirm("Reject all plans and handle this event manually? AEGIS will keep the current state.")) decide({ action: "reject", reason: reason || "Manual handling" }, "reject");
+  };
+  const conflicts = (live.conflicts || []).filter((c: any) => c.disruptions.includes(did));
+  keys.current = {
+    c: () => document.getElementById("plan-compare")?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    ...(awaiting && canDecide && !busy ? { m: replan } : {}),
+    ...(awaiting && canReject && !busy ? { r: reject } : {}),
+  };
+  const report = async () => {
+    try {
+      await download(`/api/disruptions/${did}/report.md`, `aegis_report_${did}.md`);
+    } catch (e: any) {
+      onError(e.message);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -145,10 +226,27 @@ export default function PlansPanel({ live, did, onError }: { live: any; did: str
           <div className="text-[13px] text-dim">Revision {payload.revision}, {awaiting ? "waiting for your approval" : String(d.status).replace("_", " ")}</div>
           <p className="text-[16px] mt-1 text-fg max-w-[80ch]"><span className="text-ai font-bold">✦ AEGIS recommends:</span> {payload.headline}</p>
         </div>
-        {awaiting && (canDecide
-          ? <span className="chip border border-caution/70 bg-caution/10 text-caution">Your approval is needed · press <kbd className="kbd !text-[11px]">A</kbd> for the recommended plan</span>
-          : <span className="chip border border-line text-dim">Waiting for a controller to approve</span>)}
+        <div className="flex flex-wrap items-center gap-2">
+          {awaiting && (canDecide
+            ? <span className="chip border border-caution/70 bg-caution/10 text-caution">Your approval is needed · press <kbd className="kbd !text-[11px]">A</kbd> for the recommended plan</span>
+            : <span className="chip border border-line text-dim">Waiting for a controller to approve</span>)}
+          <button className="btn !py-1 text-[13px]" onClick={report} title="Post-incident report: detection, plans weighed, the plan carried out, who was told (Markdown)">
+            <FileDown size={14} aria-hidden="true" /> Incident report
+          </button>
+        </div>
       </div>
+      {conflicts.map((c: any, i: number) => (
+        <div key={i} role="status" className="rounded-lg border border-warn/60 bg-warn/10 px-3 py-2 text-[14px] text-warnfg flex gap-2">
+          <TriangleAlert size={16} aria-hidden="true" className="text-warn shrink-0 mt-0.5" />
+          <span><b>Competes with {c.disruptions.filter((x: string) => x !== did).map((x: string) => live.disruptions[x]?.title || x).join(", ")}:</b> {c.detail}</span>
+        </div>
+      ))}
+      {payload.countersign && (
+        <div role="status" className="rounded-lg border border-caution/70 bg-caution/10 px-3 py-2 text-[14px] text-caution">
+          {payload.countersign.by} approved plan {payload.countersign.label}. It needs a supervisor’s countersignature
+          before it runs ({payload.countersign.why}).
+        </div>
+      )}
 
       {diff && (
         <div className="rounded-xl border border-ai/40 bg-ai/5 p-3 text-[14px] slide-in">
@@ -188,15 +286,13 @@ export default function PlansPanel({ live, did, onError }: { live: any; did: str
                   </div>
                 </div>
 
-                <div className="space-y-1">
-                  {Object.entries(p.confidence?.components || {}).map(([c, v]: any) => (
-                    <div key={c} className="flex items-center gap-2 text-[12px]">
-                      <span className={`w-[140px] ${p.confidence.weakest === c ? "text-caution" : "text-dim"}`} title={p.confidence.weakest === c ? "Weakest part of this score" : undefined}>{c.replace(/_/g, " ")}</span>
-                      <div className="flex-1 h-1.5 rounded bg-track"><div className="h-1.5 rounded" style={{ width: `${v * 100}%`, background: PLAN_COLORS[k] }} /></div>
-                      <span className="num w-8 text-right">{Math.round(v * 100)}</span>
-                    </div>
-                  ))}
-                </div>
+                <ConfStack c={p.confidence} color={PLAN_COLORS[k]} />
+                {p.recommended && (
+                  <p className="text-[13px] rounded-lg bg-ai/10 border border-ai/30 px-2.5 py-1.5">
+                    <b className="text-aifg">Why this one:</b> {(p.pros || [])[0] || "best weighted balance"}
+                    {p.pareto ? ", and no other plan beats it on every measure" : ""}. Weakest point: {String(p.confidence?.weakest || "").replace(/_/g, " ")}.
+                  </p>
+                )}
 
                 <table className="w-full text-[13.5px]">
                   <tbody>
@@ -250,8 +346,8 @@ export default function PlansPanel({ live, did, onError }: { live: any; did: str
 
                 <div className="mt-auto pt-1">
                   {awaiting ? (
-                    <button className={`btn w-full ${p.recommended ? "btn-ok" : ""}`} disabled={!!busy || !canDecide} title={canDecide ? undefined : "Only a controller or supervisor can approve"} onClick={() => decide({ action: "approve", plan_id: p.id, reason: p.recommended ? "AI recommendation accepted" : "Controller override" }, p.id)}>
-                      {busy === p.id ? "Approving…" : p.recommended ? `Approve plan ${p.label} and notify travellers` : `Approve plan ${p.label} instead`}
+                    <button className={`btn w-full ${p.recommended ? "btn-ok" : ""}`} disabled={!!busy || !canDecide} title={canDecide ? undefined : "Only a controller or supervisor can approve"} onClick={() => { const body = withAuthority(p.strategy, { action: "approve", plan_id: p.id, reason: p.recommended ? "AI recommendation accepted" : "Controller override" }); if (body) decide(body, p.id); }}>
+                      {busy === p.id ? "Approving…" : payload.countersign?.plan_id === p.id ? `Countersign plan ${p.label} (supervisor)` : p.recommended ? `Approve plan ${p.label} and notify travellers` : `Approve plan ${p.label} instead`}
                     </button>
                   ) : (
                     <div className="text-[13px] text-dim text-center">{isActive ? "Approved and running. Travellers have been told." : String(p.status).replace("_", " ")}</div>
@@ -292,13 +388,12 @@ export default function PlansPanel({ live, did, onError }: { live: any; did: str
                   </button>
                 ))}
               </div>
-              <button className="btn btn-primary w-full" disabled={!!busy}
-                onClick={() => decide({ action: "modify", protect, weights: Object.fromEntries(Object.entries(weights).map(([k, v]) => [k, v / 100])) }, "modify")}>
-                {busy === "modify" ? "Re-planning…" : "↻ Re-plan with my constraints"}
+              <button className="btn btn-primary w-full" disabled={!!busy} onClick={replan} title="Shortcut: M">
+                {busy === "modify" ? "Re-planning…" : <>↻ Re-plan with my constraints <kbd className="kbd !text-[11px] !bg-transparent">M</kbd></>}
               </button>
               <div className="flex gap-2">
                 <input value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason for rejecting, kept in the audit trail" name="reject-reason" autoComplete="off" placeholder="Reason for the audit trail…" className="flex-1 rounded-lg bg-ink border border-line px-2 py-1.5 text-[12px]" />
-                <button className="btn btn-danger" disabled={!!busy || !canReject} title={canReject ? undefined : "Rejecting every plan needs a supervisor"} onClick={() => { if (window.confirm("Reject all plans and handle this event manually? AEGIS will keep the current state.")) decide({ action: "reject", reason: reason || "Manual handling" }, "reject"); }}>Reject plans</button>
+                <button className="btn btn-danger" disabled={!!busy || !canReject} title={canReject ? "Shortcut: R" : "Rejecting every plan needs a supervisor"} onClick={reject}>Reject plans</button>
               </div>
             </div>
           )}
@@ -324,6 +419,11 @@ export default function PlansPanel({ live, did, onError }: { live: any; did: str
             </form>
           </div>
         </div>
+      </div>
+
+      <div className="grid 2xl:grid-cols-2 gap-4">
+        <WhatIf d={d} onError={onError} />
+        {plans.length > 1 && <PlanCompare plans={plans} onError={onError} />}
       </div>
     </div>
   );

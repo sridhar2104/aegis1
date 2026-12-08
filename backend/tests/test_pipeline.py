@@ -6,6 +6,8 @@ import os
 import sys
 import time
 
+import pytest
+
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test_aegis.db")
 os.environ.setdefault("LIVE_WEATHER", "0")
 os.environ.setdefault("GEMINI_API_KEY", "")
@@ -101,7 +103,11 @@ def test_rail_flow():
     assert d["est_duration"] == wo["p50_min"]
     plans = [twin.plans[p] for p in d["pending_plans"]]
     assert {p["strategy"] for p in plans} == {"rail_hold", "rail_divert", "rail_manual"}
-    orch.decide(did, {"action": "approve", "plan_id": d["recommended"]}, sync=True)
+    # A10: manual line-clear working is approved only with the written authority's number
+    manual = next(p for p in plans if p["strategy"] == "rail_manual")
+    with pytest.raises(ValueError, match="authority"):
+        orch.decide(did, {"action": "approve", "plan_id": manual["id"]}, sync=True)
+    orch.decide(did, {"action": "approve", "plan_id": d["recommended"], "authority_ref": "T369-NDLS-0412"}, sync=True)
     # field report: cable damage → re-triage + re-plan
     replanner.apply_update(twin, type("O", (), {"replan": lambda self, *a, **k: orch.replan(*a, **k, sync=True)})(), "repair_extended")
     d = twin.disruptions[did]
@@ -423,3 +429,275 @@ def test_options_never_offer_current_flight():
         current = set(a["legs"] if a else twin.world["bookings"][bid]["legs"])
         for o in passenger.options(twin, n["pnr"]):
             assert not set(o["legs"]) & current, f"{n['pnr']} offered its own trip {o['legs']}"
+
+
+# ----------------------------------------------------------------------------- guardrails S2 S3 A8 A1
+
+def _storm_open(orch):
+    feeds.inject(twin, "thunderstorm_del")
+    did = orch.on_signal(_tick(1)[0], sync=True)
+    return did, twin.disruptions[did]
+
+
+def _sync(orch):
+    return type("O", (), {"replan": lambda self, *a, **k: orch.replan(*a, **k, sync=True)})()
+
+
+def test_guardrail_blocks_stale_and_broken_plans():
+    import copy
+
+    from app import guardrails
+
+    orch = _setup()
+    did, d = _storm_open(orch)
+    rec = twin.plans[d["recommended"]]
+    assert guardrails.plan_problems(twin, rec) == [], "a fresh engine plan passes every check"
+
+    # S3: the clock moves past the rebooked departures → approval refused
+    twin.sim_base += 24 * 60
+    try:
+        assert any("Out of date" in p for p in guardrails.plan_problems(twin, rec))
+        try:
+            orch.decide(did, {"action": "approve", "plan_id": rec["id"]}, sync=True)
+            raise AssertionError("stale plan was approved")
+        except ValueError as e:
+            assert "can't run" in str(e)
+        assert twin.disruptions[did]["status"] == "awaiting_approval"
+    finally:
+        twin.sim_base -= 24 * 60
+
+    # S2: someone left on a cancelled trip
+    a = next(x for x in rec["assignments"] if x["kind"] == "same_day")
+    broken = copy.deepcopy(rec)
+    broken["cancelled"] = sorted(set(broken["cancelled"]) | set(a["new_legs"]))
+    assert any("cancelled trip" in p for p in guardrails.plan_problems(twin, broken))
+
+    # S2: a trip over its seats
+    t = twin.world["trips"][a["new_legs"][0]]
+    cap, t["capacity"] = t["capacity"], 1
+    try:
+        assert any("Over capacity" in p for p in guardrails.plan_problems(twin, rec))
+    finally:
+        t["capacity"] = cap
+
+    # S2: a crew over its duty limit
+    cs = next(c for c in twin.world["crew_sets"].values() if c["kind"] == "flight"
+              and any(lg not in rec["cancelled"] for lg in c["legs"]) and c["id"] not in rec["reserve_from"])
+    lim, cs["fdp_limit"] = cs["fdp_limit"], 1
+    try:
+        assert any("duty limit" in p for p in guardrails.plan_problems(twin, rec))
+    finally:
+        cs["fdp_limit"] = lim
+
+
+def test_care_rules_for_vulnerable_travellers():
+    """A8: unaccompanied minors direct only, never by partner airline or rail, home by 22:00 (else a morning flight
+    with an escort); wheelchair / medical travellers get at least 90 min to connect."""
+    orch = _setup()
+    did, d = _storm_open(orch)
+    pax, bookings, trips = twin.world["passengers"], twin.world["bookings"], twin.world["trips"]
+    minors = care = 0
+    for pid in d["pending_plans"]:
+        for a in twin.plans[pid]["assignments"]:
+            needs = pax[bookings[a["booking"]]["pax_id"]]["needs"]
+            if "unaccompanied_minor" in needs:
+                minors += 1
+                assert a["kind"] in ("same_day", "next_day") and a.get("escort")
+                assert a["kind"] == "next_day" or (len(a["new_legs"]) == 1 and a["new_arr"] <= engine.UM_LATEST_ARR)
+            if {"wheelchair", "medical"} & set(needs):
+                care += 1
+                assert a["kind"] != "interline"
+                if a["kind"] == "same_day" and len(a["new_legs"]) == 2:
+                    est = twin.plans[pid]["est"]
+                    arr1 = est.get(a["new_legs"][0], {}).get("arr", trips[a["new_legs"][0]]["sched_arr"])
+                    dep2 = est.get(a["new_legs"][1], {}).get("dep", trips[a["new_legs"][1]]["sched_dep"])
+                    assert dep2 - arr1 >= engine.CARE_MCT
+    assert minors and care, "the storm should affect some minors and assisted travellers"
+
+
+def test_runway_reopens_only_after_inspection():
+    """A1: when the closure time runs out but the runway work order is still open, the closure is extended."""
+    orch = _setup()
+    did, d = _storm_open(orch)
+    orch.decide(did, {"action": "approve", "plan_id": d["recommended"]}, sync=True)
+    wo = twin.work_orders[d["work_order"]]
+    assert wo["status"] != "resolved"
+    old = d["est_duration"]
+    twin.sim_base += d["start"] + old - twin.sim_now() + 1   # the planned reopening time has come
+    replanner.gate_reopening(twin, _sync(orch))
+    d = twin.disruptions[did]
+    assert d["revision"] == 2 and d["est_duration"] > old and d["status"] == "awaiting_approval"
+    assert any(a["action"] == "reopening_blocked" for a in twin.audit)
+    # once the runway is certified, reaching the new reopening time changes nothing
+    orch.decide(did, {"action": "approve", "plan_id": d["recommended"]}, sync=True)
+    wo["status"] = "resolved"
+    twin.sim_base += d["start"] + d["est_duration"] - twin.sim_now() + 1
+    replanner.gate_reopening(twin, _sync(orch))
+    assert twin.disruptions[did]["revision"] == 2
+
+
+# ----------------------------------------------------------------------------- aviation rules (rules.py)
+
+def test_fdtl_landings_and_night_limits():
+    """A3: FDP depends on landings; a duty that runs into 02:00-06:00 allows 10 h and 2 landings. A10: loco pilot 11 h."""
+    from app import rules
+
+    init_twin(persist=True)
+    w = twin.world
+    c = engine.Constraints()
+    est = engine.propagate(w, c)
+    base = {b["crew_set"] for b in engine.crew_check(w, est, c)}
+    cs = next(x for x in w["crew_sets"].values() if x["kind"] == "flight" and len(x["legs"]) >= 3 and x["id"] not in base)
+    # push the last leg's arrival to 02:30 the next morning: third landing inside the WOCL → illegal
+    late = {k: dict(v) for k, v in est.items()}
+    late[cs["legs"][-1]]["arr"] = 26 * 60 + 30
+    hit = next(b for b in engine.crew_check(w, late, c) if b["crew_set"] == cs["id"])
+    assert "landings" in hit["rule"] or "WOCL" in hit["rule"]
+    assert rules.max_fdp(6) < rules.max_fdp(2) and rules.max_fdp(7) == 0
+    lp = next(x for x in w["crew_sets"].values() if x["kind"] == "train")
+    assert lp["fdp_limit"] == rules.LOCO_PILOT_MAX_DUTY == 660
+
+
+def test_airborne_flight_holds_or_diverts():
+    """A2: a flight already in the air can't wait on the ground: it holds (fuel permitting) or diverts."""
+    init_twin(persist=True)
+    w = twin.world
+    t = next(x for x in w["trips"].values() if x["mode"] == "flight" and x["dest"] == "DEL" and not x.get("prev"))
+    now = t["sched_dep"] + 10
+    long_ = engine.Constraints(now=now, closures={"DEL": (t["sched_arr"] - 5, t["sched_arr"] + 120)})
+    e = engine.propagate(w, long_)[t["id"]]
+    assert e["status"] == "diverted" and e["divert_to"] != "DEL" and e["dep"] == t["sched_dep"]
+    assert e["arr"] >= t["sched_arr"] + 120
+    short = engine.Constraints(now=now, closures={"DEL": (t["sched_arr"] - 5, t["sched_arr"] + 20)})
+    e = engine.propagate(w, short)[t["id"]]
+    assert e["status"] != "diverted" and e["dep"] == t["sched_dep"] and e["arr"] >= t["sched_arr"] + 20
+    # not yet departed: ground-hold at the origin as before
+    e = engine.propagate(w, engine.Constraints(now=t["sched_dep"] - 30, closures=long_.closures))[t["id"]]
+    assert e["status"] != "diverted" and e["dep"] > t["sched_dep"]
+
+
+def test_passenger_rights_tables():
+    """A9: DGCA-style compensation by block time; meal thresholds by block time."""
+    from app import rules
+
+    assert [rules.cancel_compensation(b) for b in (55, 90, 150)] == [5000, 7500, 10000]
+    assert [rules.meal_after(b) for b in (100, 200, 320)] == [120, 180, 240]
+
+
+def test_spare_aircraft_must_exist_and_fit():
+    """A5: the swap plan names a real standby aircraft; with none free it is shown but can't be approved."""
+    from app import guardrails
+    from app.agents import planner
+
+    orch = _setup()
+    did, d = _inject_asset(orch, "engine_fault_del", "AC-ENG-DEL", ff=8)
+    swap = next(twin.plans[p] for p in d["pending_plans"] if twin.plans[p]["strategy"] == "aog_swap")
+    spare = twin.world["spares"][swap["spare"]]
+    gv = twin.world["vehicles"][d["vehicle"]]
+    assert spare["capacity"] >= twin.world["trips"][gv["legs"][0]]["capacity"]
+    twin.spares_used.update({"other-1": "VT-ASP", "other-2": "VT-ASQ"})
+    try:
+        assert planner.pick_spare(twin, d)[0] is None
+        assert any("already in use" in p for p in guardrails.plan_problems(twin, swap))
+        with pytest.raises(ValueError):
+            orch.decide(did, {"action": "approve", "plan_id": swap["id"]}, sync=True)
+    finally:
+        twin.spares_used.pop("other-1")
+        twin.spares_used.pop("other-2")
+
+
+def test_fog_cuts_arrival_rate_without_closing():
+    """A7: fog under the LVP threshold (no storm) → reduced arrival rate, no runway work order."""
+    orch = _setup()
+    assert not _tick(5)
+    feeds.inject(twin, "low_visibility_del")
+    sigs = _tick(1)
+    assert sigs and sigs[0]["kind"] == "weather_limits" and sigs[0]["key"] == "wx-cap:DEL"
+    did = orch.on_signal(sigs[0], sync=True)
+    d = twin.disruptions[did]
+    assert d["profile"] == "air_capacity" and d["reason_key"] == "weather" and not d.get("work_order")
+    plans = [twin.plans[p] for p in d["pending_plans"]]
+    assert {p["strategy"] for p in plans} == {"hold", "consolidate", "multimodal"}
+    assert plans[0]["kpis"]["flights_delayed"] > 0
+    # a crosswind above the limit also counts; a calm, clear day does not
+    assert sentinel.weather_limits("DEL", {"visibility_m": 9000, "gust_kt": 40, "wind_dir": 190})
+    assert not sentinel.weather_limits("DEL", {"visibility_m": 9000, "gust_kt": 40, "wind_dir": 100})
+
+
+def test_assistant_prompt_has_no_names_or_medical_detail(monkeypatch):
+    """S6: Gemini gets no traveller or companion names and no medical detail."""
+    init_twin(persist=True)
+    seen = {}
+
+    def fake_json(prompt, fallback, validate=None, **kw):
+        seen["prompt"] = prompt
+        return fallback(), "rules"
+
+    monkeypatch.setattr(passenger.llm, "json", fake_json)
+    b = next(b for b in twin.world["bookings"].values() if b.get("group"))
+    p = twin.world["passengers"][b["pax_id"]]
+    p["needs"] = list(set(p["needs"]) | {"medical"})
+    passenger.assistant(twin, b["pnr"], "what is happening", "en")
+    mates = [twin.world["passengers"][x["pax_id"]]["name"] for x in twin.world["bookings"].values()
+             if x.get("group") == b["group"]]
+    assert not any(n.split()[0] in seen["prompt"] for n in mates)
+    assert "medical" not in seen["prompt"] and "needs assistance" in seen["prompt"]
+
+
+# ----------------------------------------------------------------------------- S4, S5, A4
+
+def test_two_people_cant_approve_at_once():
+    """S5: two approvals racing for the same event: exactly one runs."""
+    import threading
+
+    orch = _setup()
+    did, d = _storm_open(orch)
+    out = []
+
+    def go():
+        try:
+            out.append(orch.decide(did, {"action": "approve", "plan_id": d["recommended"]}, sync=True))
+        except ValueError as e:
+            out.append(str(e))
+
+    th = [threading.Thread(target=go) for _ in range(2)]
+    for t in th:
+        t.start()
+    for t in th:
+        t.join()
+    assert sorted(o == "accepted" for o in out) == [False, True], out
+
+
+def test_big_plan_needs_supervisor_countersign(monkeypatch):
+    """S4: above the limit, the first approval only asks; a different supervisor must countersign."""
+    from app import rules
+
+    monkeypatch.setattr(rules, "SECOND_APPROVAL_COST_INR", 0)
+    orch = _setup()
+    did, d = _storm_open(orch)
+    pid = d["recommended"]
+    ask = {"action": "approve", "plan_id": pid, "controller": "Asha Rao (controller)", "role": "controller"}
+    assert orch.decide(did, ask, sync=True) == "awaiting_countersign"
+    assert twin.disruptions[did]["status"] == "awaiting_approval" and twin.disruptions[did]["countersign"]
+    with pytest.raises(ValueError, match="supervisor"):
+        orch.decide(did, ask, sync=True)
+    with pytest.raises(ValueError, match="different supervisor"):
+        orch.decide(did, {**ask, "controller": "Asha Rao (controller)", "role": "supervisor"}, sync=True)
+    assert orch.decide(did, {**ask, "controller": "Vikram Iyer (supervisor)", "role": "supervisor"}, sync=True) == "accepted"
+    assert twin.disruptions[did]["status"] in ("recovering", "executing")
+
+
+def test_reserve_crew_must_hold_the_type_rating():
+    """A4: an ATR-rated reserve can't take over an A320 rotation."""
+    init_twin(persist=True)
+    w = twin.world
+    cs = next(x for x in w["crew_sets"].values() if x["kind"] == "flight" and w["vehicles"][x["vehicle"]]["type"] != "ATR72"
+              and w["trips"][x["legs"][0]]["origin"] == "DEL")
+    # make this crew illegal on its last leg
+    cs["fdp_limit"] = 1
+    st = w["trips"][cs["legs"][0]]["origin"]
+    _, acts, _ = engine.resolve_crew(w, engine.Constraints(), {f"{st}/ATR": 5}, set())
+    assert not any(a["type"] == "crew_reserve" and a["crew_set"] == cs["id"] for a in acts)
+    _, acts, _ = engine.resolve_crew(w, engine.Constraints(), {f"{st}/A320": 5}, set())
+    assert any(a["type"] == "crew_reserve" and a["crew_set"] == cs["id"] for a in acts)
+    assert engine.reserve_key("DEL", "A321") == "DEL/A320"

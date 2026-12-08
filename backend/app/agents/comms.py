@@ -28,7 +28,7 @@ T = {
         "next_day": "Dear {name}, due to {reason} no same-day option is available. You are confirmed on {new} tomorrow at {time}. Hotel and meals are covered — voucher {voucher}.",
         "meal": "Meal voucher {voucher} added.",
         "link": "Accept, change or refund: {link}",
-        "thunderstorm": "a severe thunderstorm at {city}", "signal": "a signal failure near {city}", "technical": "a technical fault at {city}", "flooding": "runway flooding at {city}", "congestion": "heavy congestion at {city}",
+        "thunderstorm": "a severe thunderstorm at {city}", "signal": "a signal failure near {city}", "technical": "a technical fault at {city}", "flooding": "runway flooding at {city}", "congestion": "heavy congestion at {city}", "weather": "poor visibility and wind limits at {city}",
         "flight": "flight", "train": "train",
     },
     "hi": {
@@ -38,7 +38,7 @@ T = {
         "next_day": "प्रिय {name}, {reason} के कारण आज कोई विकल्प उपलब्ध नहीं है। आपकी सीट कल {time} बजे {new} पर पक्की है। होटल और भोजन की व्यवस्था हमारी ओर से है — वाउचर {voucher}।",
         "meal": "भोजन वाउचर {voucher} जोड़ा गया।",
         "link": "स्वीकार करें, बदलें या रिफ़ंड लें: {link}",
-        "thunderstorm": "{city} में तेज़ आंधी-तूफ़ान", "signal": "{city} के पास सिग्नल खराबी", "technical": "{city} में तकनीकी खराबी", "flooding": "{city} में रनवे पर जलभराव", "congestion": "{city} में भारी यातायात जाम",
+        "thunderstorm": "{city} में तेज़ आंधी-तूफ़ान", "signal": "{city} के पास सिग्नल खराबी", "technical": "{city} में तकनीकी खराबी", "flooding": "{city} में रनवे पर जलभराव", "congestion": "{city} में भारी यातायात जाम", "weather": "{city} में घना कोहरा और ख़राब मौसम",
         "flight": "उड़ान", "train": "ट्रेन",
     },
     "ta": {
@@ -48,7 +48,7 @@ T = {
         "next_day": "அன்புள்ள {name}, {reason} காரணமாக இன்று மாற்று வழி இல்லை. நாளை {time} மணிக்கு {new} இல் உங்கள் இருக்கை உறுதி. ஹோட்டல் மற்றும் உணவு எங்கள் பொறுப்பு — வவுச்சர் {voucher}.",
         "meal": "உணவு வவுச்சர் {voucher} சேர்க்கப்பட்டது.",
         "link": "ஏற்க, மாற்ற அல்லது பணம் திரும்பப் பெற: {link}",
-        "thunderstorm": "{city} இல் கடும் இடியுடன் கூடிய புயல்", "signal": "{city} அருகே சிக்னல் கோளாறு", "technical": "{city} இல் தொழில்நுட்பக் கோளாறு", "flooding": "{city} இல் ஓடுபாதையில் வெள்ளம்", "congestion": "{city} இல் கடும் போக்குவரத்து நெரிசல்",
+        "thunderstorm": "{city} இல் கடும் இடியுடன் கூடிய புயல்", "signal": "{city} அருகே சிக்னல் கோளாறு", "technical": "{city} இல் தொழில்நுட்பக் கோளாறு", "flooding": "{city} இல் ஓடுபாதையில் வெள்ளம்", "congestion": "{city} இல் கடும் போக்குவரத்து நெரிசல்", "weather": "{city} இல் அடர்ந்த மூடுபனி மற்றும் மோசமான வானிலை",
         "flight": "விமானம்", "train": "ரயில்",
     },
     "te": {
@@ -58,7 +58,7 @@ T = {
         "next_day": "ప్రియమైన {name}, {reason} కారణంగా ఈరోజు ప్రత్యామ్నాయం లేదు. రేపు {time} కి {new} లో మీ సీటు ఖరారైంది. హోటల్ మరియు భోజనం మా బాధ్యత — వోచర్ {voucher}.",
         "meal": "భోజన వోచర్ {voucher} జోడించబడింది.",
         "link": "అంగీకరించండి, మార్చండి లేదా రీఫండ్ పొందండి: {link}",
-        "thunderstorm": "{city} లో తీవ్ర ఉరుములతో కూడిన తుఫాను", "signal": "{city} సమీపంలో సిగ్నల్ లోపం", "technical": "{city} లో సాంకేతిక లోపం", "flooding": "{city} లో రన్‌వేపై వరద నీరు", "congestion": "{city} లో తీవ్ర రద్దీ",
+        "thunderstorm": "{city} లో తీవ్ర ఉరుములతో కూడిన తుఫాను", "signal": "{city} సమీపంలో సిగ్నల్ లోపం", "technical": "{city} లో సాంకేతిక లోపం", "flooding": "{city} లో రన్‌వేపై వరద నీరు", "congestion": "{city} లో తీవ్ర రద్దీ", "weather": "{city} లో దట్టమైన పొగమంచు మరియు ప్రతికూల వాతావరణం",
         "flight": "విమానం", "train": "రైలు",
     },
     "bn": {
@@ -68,7 +68,7 @@ T = {
         "next_day": "প্রিয় {name}, {reason} কারণে আজ কোনো বিকল্প নেই। আগামীকাল {time}-এ {new}-এ আপনার আসন নিশ্চিত। হোটেল ও খাবারের ব্যবস্থা আমাদের — ভাউচার {voucher}।",
         "meal": "খাবারের ভাউচার {voucher} যোগ করা হয়েছে।",
         "link": "গ্রহণ, পরিবর্তন বা রিফান্ড: {link}",
-        "thunderstorm": "{city}-তে প্রবল বজ্রঝড়ের", "signal": "{city}-র কাছে সিগন্যাল ত্রুটির", "technical": "{city}-তে যান্ত্রিক ত্রুটির", "flooding": "{city}-তে রানওয়ে জলমগ্ন হওয়ার", "congestion": "{city}-তে প্রবল যানজটের",
+        "thunderstorm": "{city}-তে প্রবল বজ্রঝড়ের", "signal": "{city}-র কাছে সিগন্যাল ত্রুটির", "technical": "{city}-তে যান্ত্রিক ত্রুটির", "flooding": "{city}-তে রানওয়ে জলমগ্ন হওয়ার", "congestion": "{city}-তে প্রবল যানজটের", "weather": "{city}-তে ঘন কুয়াশা ও খারাপ আবহাওয়ার",
         "flight": "ফ্লাইট", "train": "ট্রেন",
     },
     "mr": {
@@ -78,7 +78,7 @@ T = {
         "next_day": "प्रिय {name}, {reason} मुळे आज पर्याय उपलब्ध नाही. उद्या {time} वाजता {new} वर तुमची जागा निश्चित आहे. हॉटेल व जेवणाची व्यवस्था आमच्याकडून — व्हाउचर {voucher}.",
         "meal": "जेवण व्हाउचर {voucher} जोडले.",
         "link": "स्वीकारा, बदला किंवा परतावा घ्या: {link}",
-        "thunderstorm": "{city} येथे तीव्र वादळ", "signal": "{city} जवळ सिग्नल बिघाड", "technical": "{city} येथे तांत्रिक बिघाड", "flooding": "{city} येथे धावपट्टीवरील पूर", "congestion": "{city} येथे मोठी वाहतूक कोंडी",
+        "thunderstorm": "{city} येथे तीव्र वादळ", "signal": "{city} जवळ सिग्नल बिघाड", "technical": "{city} येथे तांत्रिक बिघाड", "flooding": "{city} येथे धावपट्टीवरील पूर", "congestion": "{city} येथे मोठी वाहतूक कोंडी", "weather": "{city} येथे दाट धुके व खराब हवामान",
         "flight": "विमान", "train": "रेल्वे",
     },
 }

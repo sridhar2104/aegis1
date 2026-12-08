@@ -118,6 +118,10 @@ def triage(twin, event: dict, hint_fault: str | None = None) -> dict | None:
         bus.trace(AGENT, "Status-feed event: no weather or equipment fault behind the delays, so no work order is needed",
                   disruption_id=event["id"])
         return None
+    if event.get("reason_key") == "weather":
+        bus.trace(AGENT, "Fog / crosswind event: nothing on the airfield to repair, so no work order is needed",
+                  disruption_id=event["id"])
+        return None
     if event["kind"] == "weather":
         # post-storm airside inspection work order (runway / FOD) gates reopening
         asset = next(a for a in world["assets"] if a["id"] == f"RWY-{event['station']}-28") if any(

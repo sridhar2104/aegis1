@@ -75,6 +75,38 @@ function TripRow({ r, t }: { r: any; t: Text }) {
   );
 }
 
+/** The next leg as a boarding pass: what a traveller checks at a glance on a phone. */
+function BoardingPass({ r, pnr, t }: { r: any; pnr: string; t: Text }) {
+  const tone = r.status === "cancelled" ? "text-warn" : r.status === "delayed" ? "text-caution" : "text-ok";
+  return (
+    <div className="panel overflow-hidden">
+      <div className="flex items-center justify-between px-4 pt-3 text-[13px] text-dim">
+        <span className="flex items-center gap-1.5"><ModeIcon mode={r.mode} size={16} strokeWidth={1.8} /> <b className="num text-fg">{r.number}</b></span>
+        <span className={`chip border border-current ${tone}`}>{t[STATUS[r.status] || r.status] || r.status}</span>
+      </div>
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 py-3">
+        <div>
+          <div className="num text-[34px] leading-none font-bold">{r.origin}</div>
+          <div className={`num text-[20px] mt-1 ${r.delay > 0 ? tone : ""}`}>{hhmm(r.dep)}</div>
+        </div>
+        <ModeIcon mode={r.mode} size={26} strokeWidth={1.5} className="text-dim rotate-90" />
+        <div className="text-right">
+          <div className="num text-[34px] leading-none font-bold">{r.dest}</div>
+          <div className={`num text-[20px] mt-1 ${r.delay > 0 ? tone : ""}`}>{hhmm(r.arr)}</div>
+        </div>
+      </div>
+      <div className="relative border-t-2 border-dashed border-line mx-3" aria-hidden="true">
+        <span className="absolute -left-6 -top-3 h-6 w-6 rounded-full bg-ink" />
+        <span className="absolute -right-6 -top-3 h-6 w-6 rounded-full bg-ink" />
+      </div>
+      <div className="flex items-center justify-between px-4 py-2.5 text-[13px]">
+        <span className="text-dim">PNR <b className="num text-fg tracking-widest">{pnr}</b></span>
+        {r.delay > 0 && <span className={`num ${tone}`}>+{duration(t, r.delay)}</span>}
+      </div>
+    </div>
+  );
+}
+
 /** What was booked next to what it is now; only what changed is highlighted. */
 function BeforeAfter({ v, t }: { v: any; t: Text }) {
   const was = new Set(v.original.map((r: any) => r.id));
@@ -497,9 +529,10 @@ export default function PassengerPortal() {
   const message: string = latest ? latest.content_i18n?.[lang] || latest.content : "";
 
   return (
-    <div className="min-h-screen px-4 py-6 flex justify-center" lang={lang}>
+    <div className="min-h-screen px-3 sm:px-4 py-5 sm:py-6 flex justify-center" lang={lang}
+      style={{ paddingBottom: "max(1.5rem, env(safe-area-inset-bottom))", paddingLeft: "max(0.75rem, env(safe-area-inset-left))", paddingRight: "max(0.75rem, env(safe-area-inset-right))" }}>
       <div className="w-full max-w-md space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="text-dim text-sm">{t.hello},</div>
             <div className="text-xl font-bold">{v.passenger.name}</div>
@@ -529,6 +562,8 @@ export default function PassengerPortal() {
             {voiceNote && <div className="text-[11px] text-caution mt-2">{voiceNote}</div>}
           </div>
         )}
+
+        {v.current[0] && <BoardingPass r={v.current[0]} pnr={v.pnr} t={t} />}
 
         <div className="panel p-4">
           <div className="panel-h">{t.now}</div>

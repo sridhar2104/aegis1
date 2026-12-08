@@ -11,9 +11,9 @@ from .. import engine
 from ..config import settings
 
 BASE_WEATHER = {
-    "DEL": {"temp_c": 31.0, "wind_kt": 8.0, "gust_kt": 14.0, "visibility_m": 6000, "weather_code": 2, "precip_mm": 0.0},
-    "BOM": {"temp_c": 29.0, "wind_kt": 11.0, "gust_kt": 18.0, "visibility_m": 5000, "weather_code": 3, "precip_mm": 0.2},
-    "BLR": {"temp_c": 26.0, "wind_kt": 9.0, "gust_kt": 15.0, "visibility_m": 8000, "weather_code": 1, "precip_mm": 0.0},
+    "DEL": {"temp_c": 31.0, "wind_kt": 8.0, "gust_kt": 14.0, "wind_dir": 290, "visibility_m": 6000, "weather_code": 2, "precip_mm": 0.0},
+    "BOM": {"temp_c": 29.0, "wind_kt": 11.0, "gust_kt": 18.0, "wind_dir": 250, "visibility_m": 5000, "weather_code": 3, "precip_mm": 0.2},
+    "BLR": {"temp_c": 26.0, "wind_kt": 9.0, "gust_kt": 15.0, "wind_dir": 80, "visibility_m": 8000, "weather_code": 1, "precip_mm": 0.0},
 }
 WMO = {0: "Clear", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Fog", 61: "Rain", 63: "Moderate rain",
        65: "Heavy rain", 80: "Rain showers", 95: "Thunderstorm", 96: "Thunderstorm with hail", 97: "Severe thunderstorm (CB)",
@@ -24,7 +24,15 @@ SCENARIOS = {
     "thunderstorm_del": {
         "title": "Severe thunderstorm cell approaching Delhi (IGI)",
         "kind": "weather", "station": "DEL",
-        "weather": {"temp_c": 24.0, "wind_kt": 34.0, "gust_kt": 52.0, "visibility_m": 700, "weather_code": 97, "precip_mm": 21.0},
+        "weather": {"temp_c": 24.0, "wind_kt": 34.0, "gust_kt": 52.0, "wind_dir": 320, "visibility_m": 700, "weather_code": 97,
+                    "precip_mm": 21.0},
+    },
+    # A7: no storm, but visibility under 800 m: low-visibility procedures cut the arrival rate (the airport stays open)
+    "low_visibility_del": {
+        "title": "Dense fog at Delhi (IGI): visibility 350 m, low-visibility procedures",
+        "kind": "weather", "station": "DEL", "key": "wx-cap:DEL",
+        "weather": {"temp_c": 9.0, "wind_kt": 3.0, "gust_kt": 5.0, "wind_dir": 270, "visibility_m": 350, "weather_code": 45,
+                    "precip_mm": 0.0},
     },
     "signal_failure_agc": {
         "title": "Track-circuit degradation on NDLS–AGC corridor",
@@ -36,6 +44,11 @@ SCENARIOS = {
         # heavy rain on the weather card, but not a thunderstorm: only the runway sensor should fire
         "weather": {"temp_c": 25.0, "wind_kt": 14.0, "gust_kt": 22.0, "visibility_m": 1800, "weather_code": 65, "precip_mm": 38.0},
         "station": "DEL",
+    },
+    # slow decay: the predictive layer should warn well before the failure threshold is crossed
+    "slow_drift_jp": {
+        "title": "Track-circuit feed voltage slowly sagging on NDLS–JP corridor",
+        "kind": "asset", "asset": "TC-NDLS-JP-07", "fault": "power_supply", "rate": 0.05,
     },
     "engine_fault_del": {
         "title": "Engine alert: EGT margin eroding on a Delhi based A320",
@@ -67,13 +80,14 @@ def fetch_live_weather() -> dict | None:
     try:
         for code, (lat, lon) in COORDS.items():
             url = ("https://api.open-meteo.com/v1/forecast?latitude={:.4f}&longitude={:.4f}"
-                   "&current=temperature_2m,wind_speed_10m,wind_gusts_10m,weather_code,visibility,precipitation"
+                   "&current=temperature_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code,visibility,precipitation"
                    "&wind_speed_unit=kn").format(lat, lon)
             with urllib.request.urlopen(url, timeout=4) as r:
                 cur = json.loads(r.read().decode())["current"]
             out[code] = {
                 "temp_c": cur.get("temperature_2m"), "wind_kt": cur.get("wind_speed_10m"),
-                "gust_kt": cur.get("wind_gusts_10m"), "visibility_m": cur.get("visibility") or 8000,
+                "gust_kt": cur.get("wind_gusts_10m"), "wind_dir": cur.get("wind_direction_10m") or 0,
+                "visibility_m": cur.get("visibility") or 8000,
                 "weather_code": cur.get("weather_code"), "precip_mm": cur.get("precipitation") or 0.0,
             }
         return out
@@ -149,7 +163,7 @@ def asset_tick(twin) -> list[dict]:
         st = twin.asset_modes[a["id"]]
         nominal, noise = a["nominal"], a["noise"]
         if st["mode"] in ("degrading", "failed"):
-            k = (real_now - st["since"]) / 2.0  # ticks since onset
+            k = (real_now - st["since"]) / 2.0 * st.get("rate", 1.0)  # ticks since onset, scaled by decay speed
             if a["kind"] in ("track_circuit", "signal", "gpu", "ohe"):
                 val = nominal * max(0.0, 1 - 0.11 * k) + random.gauss(0, noise)
             elif a["kind"] == "ils":
@@ -182,7 +196,8 @@ def inject(twin, name: str) -> dict:
         twin.status_override[sc["key"]] = {"mode": sc["mode"], "station": sc.get("station"), "seg": sc.get("seg"),
                                            "delay": sc["delay"], "since": time.time()}
     else:
-        twin.asset_modes[sc["asset"]] = {"mode": "degrading", "since": time.time(), "fault": sc["fault"]}
+        twin.asset_modes[sc["asset"]] = {"mode": "degrading", "since": time.time(), "fault": sc["fault"],
+                                         "rate": sc.get("rate", 1.0)}
         if sc.get("weather"):  # e.g. heavy rain that comes with runway flooding
             twin.weather_override[sc["station"]] = dict(sc["weather"])
     twin.log("simulator", f"scenario injected: {name}", {"scenario": name, "title": sc["title"]})

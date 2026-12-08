@@ -3,13 +3,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from typing import Annotated, Literal
 
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
-from . import auth, delivery
+from . import auth, delivery, insights
 from . import graph as graph_mod
 from .agents import critic, crowd, helpdesk, passenger, replanner, sentinel
 from .bus import bus
@@ -32,8 +36,11 @@ async def feed_loop() -> None:
             feeds.status_tick(twin)
             for sig in sentinel.detect(twin):
                 graph_mod.get_orchestrator().on_signal(sig)
+            twin.predictions = sentinel.predict(twin)
+            replanner.gate_reopening(twin, graph_mod.get_orchestrator())
             bus.emit("tick", {"sim_now": twin.sim_now(), "rate": twin.rate, "paused": twin.paused_at is not None,
-                              "assets": readings, "weather": twin.weather, "kpis": twin.kpis()}, keep=False)
+                              "assets": readings, "weather": twin.weather, "kpis": twin.kpis(),
+                              "predictions": twin.predictions}, keep=False)
         except Exception as e:  # never let the loop die
             log.exception("feed loop error: %s", e)
         await asyncio.sleep(2.0)
@@ -61,6 +68,9 @@ async def lifespan(app: FastAPI):
     graph_mod.reset_orchestrator()
     log.info("AEGIS up · orchestrator=%s · gemini=%s · db=%s", graph_mod.get_orchestrator().kind, llm.enabled,
              get_db().kind)
+    if settings.auth_enabled and auth.USING_DEMO_USERS:
+        log.warning("Sign-in uses the public demo accounts (controller/controller, supervisor/supervisor). "
+                    "Set AEGIS_USERS before sharing this server.")
     tasks = [asyncio.create_task(feed_loop()), asyncio.create_task(live_weather_refresh())]
     yield
     for t in tasks:
@@ -72,8 +82,99 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_cr
                    allow_methods=["*"], allow_headers=["*"])
 
 
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """S8: the API is never framed, sniffed or cached; HTTPS is remembered by the browser."""
+    resp = await call_next(request)
+    h = resp.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "DENY")
+    h.setdefault("Referrer-Policy", "no-referrer")
+    h.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if request.url.path.startswith("/api/"):
+        # (not on /docs: the API explorer loads its own scripts)
+        h.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+        h.setdefault("Cache-Control", "no-store")
+    return resp
+
+
 def _404(what: str):
     raise HTTPException(status_code=404, detail=f"{what} not found")
+
+
+# ----------------------------------------------------------------------------- guardrails: rate limits, request bodies
+
+_hits: dict[str, deque] = defaultdict(deque)
+_hits_lock = threading.Lock()
+
+
+def limit(bucket: str, n: int, per: float = 60.0):
+    """Dependency: at most n requests per `per` seconds per client IP in this bucket. Used on the public traveller
+    endpoints (anyone with a PNR), sign-in, and calls that cost money (Gemini, speech)."""
+    # shortcut: in memory and per process, and trusts X-Forwarded-For (Render's proxy sets it);
+    # move to a gateway or a Redis limiter when running several workers or behind an untrusted proxy
+    def dep(request: Request) -> None:
+        fwd = request.headers.get("x-forwarded-for")
+        ip = fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "?")
+        now = time.monotonic()
+        with _hits_lock:
+            q = _hits[f"{bucket}:{ip}"]
+            while q and now - q[0] > per:
+                q.popleft()
+            if len(q) >= n:
+                raise HTTPException(429, "Too many requests. Please wait a minute and try again.")
+            q.append(now)
+
+    return dep
+
+
+PNR_READ = Depends(limit("pnr_read", 120))   # the traveller page polls about 26 times a minute
+PNR_WRITE = Depends(limit("pnr_write", 30))
+AI = Depends(limit("ai", 20))                # each call can be a paid Gemini request
+STAFF = Depends(auth.require("viewer"))      # traveller names, PNRs, needs, contacts: staff only
+
+LANGS = Literal["en", "hi", "ta", "te", "bn", "mr"]
+Weight = Annotated[float, Field(ge=0, le=100)]
+
+
+class LoginBody(BaseModel):
+    username: str = Field("", max_length=64)
+    password: str = Field("", max_length=256)
+
+
+class DecisionBody(BaseModel):
+    action: Literal["approve", "modify", "reject"]
+    plan_id: str | None = Field(None, max_length=40)
+    reason: str | None = Field(None, max_length=500)
+    protect: list[Annotated[str, Field(max_length=20)]] = Field(default_factory=list, max_length=50)
+    weights: dict[Literal["cost", "passengers", "ops", "co2"], Weight] | None = None
+    # A10: number of the written line-clear authority (T/369(3b)) issued for manual working
+    authority_ref: str | None = Field(None, min_length=3, max_length=40, pattern=r"^[A-Za-z0-9/()\- ]+$")
+
+
+class QuestionBody(BaseModel):
+    question: str = Field(..., min_length=1, max_length=500)
+
+
+class ChoiceBody(BaseModel):
+    action: Literal["accept", "option", "refund"]
+    index: int = Field(0, ge=0, le=20)
+    scope: Literal["me", "group"] = "me"
+
+
+class NeedBody(BaseModel):
+    need: str = Field(..., max_length=40)
+    on: bool = True
+
+
+class TextBody(BaseModel):
+    text: str = Field(..., max_length=500)
+
+
+class AssistantBody(BaseModel):
+    pnr: str = Field(..., max_length=12)
+    text: str = Field("", max_length=500)
+    lang: LANGS | None = None
 
 
 # ----------------------------------------------------------------------------- system
@@ -103,7 +204,7 @@ TTS_VOICES = {"en": "en-IN-NeerjaNeural", "hi": "hi-IN-SwaraNeural", "ta": "ta-I
 _tts_cache: dict[str, bytes] = {}
 
 
-@app.post("/api/tts")
+@app.post("/api/tts", dependencies=[Depends(limit("tts", 30))])
 async def tts(body: dict = Body(...)):
     """Read a traveller message aloud in any of the 6 languages, for browsers without a voice for that language.
     Uses Microsoft's neural voices (edge-tts, no key). Returns audio/mpeg."""
@@ -144,30 +245,51 @@ def health():
 
 # ----------------------------------------------------------------------------- sign-in
 
-@app.post("/api/auth/login")
-def auth_login(body: dict = Body(...)):
-    user = auth.login(str(body.get("username", "")).strip(), str(body.get("password", "")))
+@app.post("/api/auth/login", dependencies=[Depends(limit("login", 10))])
+def auth_login(body: LoginBody):
+    user = auth.login(body.username.strip(), body.password)
     if not user:
         raise HTTPException(401, "Wrong username or password.")
     twin.log(f"human:{auth.actor(user)}", "signed_in", {"role": user["role"]})
     return {"token": auth.issue(user), "user": user}
 
 
+@app.post("/api/auth/logout")
+def auth_logout(user: dict = Depends(auth.require("viewer"))):
+    """Sign out: the token is void from now on, even if someone copied it."""
+    auth.revoke(user)
+    twin.log(f"human:{auth.actor(user)}", "signed_out", {})
+    return {"ok": True}
+
+
+class RevokeBody(BaseModel):
+    username: str = Field(..., min_length=1, max_length=40)
+
+
+@app.post("/api/auth/revoke")
+def auth_revoke(body: RevokeBody, user: dict = Depends(auth.require("supervisor"))):
+    """Supervisor: end every open session of a user (lost device, end of shift)."""
+    auth.revoke_all(body.username)
+    twin.log(f"human:{auth.actor(user)}", "sessions_revoked", {"username": body.username})
+    return {"ok": True}
+
+
 @app.get("/api/auth/me")
 def auth_me(authorization: str | None = Header(default=None)):
     """Who is signed in. Lists the built-in demo accounts (never passwords) only while they are the active users."""
     demo = settings.auth_enabled and auth.USING_DEMO_USERS
-    return {"user": auth.current_user(authorization), "auth_enabled": settings.auth_enabled,
+    return {"user": auth.public(auth.current_user(authorization)), "auth_enabled": settings.auth_enabled,
             "demo_users": [{"username": u["username"], "role": u["role"], "name": u["name"]} for u in auth.USERS.values()] if demo else []}
 
 
-@app.get("/api/state")
+@app.get("/api/state", dependencies=[STAFF])
 def state():
     snap = twin.snapshot()
     snap["llm"] = llm.status()
     snap["orchestrator"] = graph_mod.get_orchestrator().kind
     snap["handoffs"] = helpdesk.counts(twin)
     snap["traces"] = list(bus.traces)[-150:]
+    snap["conflicts"] = insights.conflicts(twin)
     return snap
 
 
@@ -282,12 +404,12 @@ async def live_flights():
 
 # ----------------------------------------------------------------------------- disruptions & plans
 
-@app.get("/api/disruptions")
+@app.get("/api/disruptions", dependencies=[STAFF])
 def disruptions():
     return [twin.disruption_summary(d) for d in twin.disruptions.values()]
 
 
-@app.get("/api/disruptions/{did}")
+@app.get("/api/disruptions/{did}", dependencies=[STAFF])
 def disruption(did: str):
     d = twin.disruptions.get(did) or _404("disruption")
     im = d.get("impact") or {}
@@ -296,14 +418,48 @@ def disruption(did: str):
             "headline": d.get("headline"), "rules": d.get("rules"), "readings": d.get("readings")}
 
 
-@app.get("/api/disruptions/{did}/plans")
+@app.get("/api/disruptions/{did}/plans", dependencies=[STAFF])
 def plans(did: str):
     if did not in twin.disruptions:
         _404("disruption")
     return graph_mod.plans_payload(did)
 
 
-@app.get("/api/plans/{pid}")
+@app.get("/api/disruptions/{did}/report.md", dependencies=[STAFF])
+def incident_report(did: str):
+    """Post-incident report (Markdown): what was detected, the plans weighed, the one carried out, who was told."""
+    from fastapi.responses import Response
+
+    if did not in twin.disruptions:
+        _404("disruption")
+    return Response(insights.report_markdown(twin, did), media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": f"attachment; filename=aegis_report_{did}.md"})
+
+
+class WhatIfBody(BaseModel):
+    duration: int = Field(..., ge=15, le=600)
+
+
+@app.post("/api/disruptions/{did}/whatif", dependencies=[STAFF, Depends(limit("whatif", 20))])
+def what_if(did: str, body: WhatIfBody):
+    """Score the recovery strategies for a different outage length. Nothing is stored; nothing can be approved."""
+    d = twin.disruptions.get(did) or _404("disruption")
+    if d.get("start") is None or not d.get("est_duration"):
+        raise HTTPException(409, "AEGIS is still classifying this event; try again in a few seconds.")
+    try:
+        return insights.what_if(twin, did, body.duration)
+    except RuntimeError as e:  # the live state changed under the run (dict resized); a retry sees the new state
+        raise HTTPException(409, f"The network changed during the what-if run, try again ({e}).")
+
+
+@app.get("/api/plans/compare", dependencies=[STAFF])
+def compare_plans(a: str, b: str):
+    if a not in twin.plans or b not in twin.plans:
+        _404("plan")
+    return insights.plan_diff(twin, a, b)
+
+
+@app.get("/api/plans/{pid}", dependencies=[STAFF])
 def plan(pid: str):
     p = twin.plans.get(pid) or _404("plan")
     trips = twin.world["trips"]
@@ -315,37 +471,39 @@ def plan(pid: str):
 
 
 @app.post("/api/disruptions/{did}/decision")
-def decide(did: str, body: dict = Body(...), user: dict = Depends(auth.require("controller"))):
+def decide(did: str, body: DecisionBody, user: dict = Depends(auth.require("controller"))):
     """body: {action: approve|modify|reject, plan_id?, reason?, protect?: [trip ids], weights?: {...}}
     The approver recorded in the audit trail is the signed-in user, never a name sent by the browser.
     Rejecting every plan (handing the event to manual control) needs a supervisor."""
     if did not in twin.disruptions:
         _404("disruption")
-    if body.get("action") not in ("approve", "modify", "reject"):
-        raise HTTPException(400, "action must be approve|modify|reject")
-    if body["action"] == "approve" and body.get("plan_id") not in twin.plans:
+    if body.action == "approve" and body.plan_id not in twin.plans:
         raise HTTPException(400, "plan_id required for approve")
-    if body["action"] == "reject" and auth.RANK[user["role"]] < auth.RANK["supervisor"]:
+    # a plan from another event (or an older revision) must never be executed against this one
+    if body.action == "approve" and body.plan_id not in (twin.disruptions[did].get("pending_plans") or []):
+        raise HTTPException(409, "That plan is not one of the plans waiting for approval on this event.")
+    if body.action == "reject" and auth.RANK[user["role"]] < auth.RANK["supervisor"]:
         raise HTTPException(403, "Only a supervisor can reject every plan and hand the event to manual control.")
     try:
-        graph_mod.get_orchestrator().decide(did, {**body, "controller": auth.actor(user)})
+        status = graph_mod.get_orchestrator().decide(did, {**body.model_dump(exclude_none=True),
+                                                           "controller": auth.actor(user), "role": user["role"]})
     except ValueError as e:
         raise HTTPException(409, str(e))
-    return {"ok": True}
+    return {"ok": True, "status": status}
 
 
 @app.post("/api/disruptions/{did}/ask")
-def ask(did: str, body: dict = Body(...), user: dict = Depends(auth.require("viewer"))):
+def ask(did: str, body: QuestionBody, user: dict = Depends(auth.require("viewer"))):
     if did not in twin.disruptions:
         _404("disruption")
-    ans, src = critic.answer_question(twin, did, body.get("question", ""))
-    twin.log(f"human:{auth.actor(user)}", "asked_explainer", {"q": body.get("question"), "a": ans[:400]}, did)
+    ans, src = critic.answer_question(twin, did, body.question)
+    twin.log(f"human:{auth.actor(user)}", "asked_explainer", {"q": body.question, "a": ans[:400]}, did)
     return {"answer": ans, "source": src}
 
 
 # ----------------------------------------------------------------------------- work orders
 
-@app.get("/api/workorders")
+@app.get("/api/workorders", dependencies=[STAFF])
 def work_orders():
     return sorted(twin.work_orders.values(), key=lambda w: -w["created_ts"])
 
@@ -369,9 +527,11 @@ def wo_status(wid: str, body: dict = Body(...), user: dict = Depends(auth.requir
 
 @app.get("/api/notifications")
 def notifications(limit: int = 200, disruption_id: str | None = None, lang: str | None = None,
-                  category: str | None = None, channel: str | None = None, q: str | None = None):
+                  category: str | None = None, channel: str | None = None, q: str | None = None,
+                  _user: dict = Depends(auth.require("viewer"))):
+    # names, PNRs, phone numbers and emails: staff only
     rows = _filter_notifications(disruption_id, lang, category, channel, q)
-    return {"total": len(twin.notifications), "matched": len(rows), "items": rows[:limit]}
+    return {"total": len(twin.notifications), "matched": len(rows), "items": rows[:max(0, min(limit, 1000))]}
 
 
 def _filter_notifications(disruption_id=None, lang=None, category=None, channel=None, q=None) -> list[dict]:
@@ -381,6 +541,29 @@ def _filter_notifications(disruption_id=None, lang=None, category=None, channel=
             if (not disruption_id or n["disruption_id"] == disruption_id) and (not lang or n["lang"] == lang)
             and (not category or n["category"] == category) and (not channel or n["channel"] == channel)
             and (not ql or ql in n["pnr"].lower() or ql in n["name"].lower() or ql in n["pax_id"].lower())]
+
+
+@app.get("/api/notifications/summary", dependencies=[STAFF])
+def notifications_summary(disruption_id: str | None = None):
+    """Who was told, who has answered on the self-service page, who is still waiting; by language and channel."""
+    return insights.notification_summary(twin, disruption_id)
+
+
+class RemindBody(BaseModel):
+    disruption_id: str | None = Field(None, max_length=40)
+
+
+@app.post("/api/notifications/remind")
+def notifications_remind(body: RemindBody, user: dict = Depends(auth.require("controller"))):
+    """Send one reminder to every notified traveller who hasn't answered yet (priority passengers first)."""
+    if body.disruption_id and body.disruption_id not in twin.disruptions:
+        _404("disruption")
+    return insights.send_reminders(twin, body.disruption_id, auth.actor(user))
+
+
+@app.get("/api/conflicts", dependencies=[STAFF])
+def conflicts():
+    return insights.conflicts(twin)
 
 
 @app.get("/api/delivery")
@@ -405,7 +588,7 @@ def send_live(nid: str, user: dict = Depends(auth.require("controller"))):
 
 @app.get("/api/notifications.csv")
 def notifications_csv(disruption_id: str | None = None, lang: str | None = None, category: str | None = None,
-                      channel: str | None = None, q: str | None = None):
+                      channel: str | None = None, q: str | None = None, _user: dict = Depends(auth.require("viewer"))):
     """Full outbox as a CSV (opens in Excel) — proof of who was told what, when, on which channel."""
     import csv
     import io
@@ -425,7 +608,7 @@ def notifications_csv(disruption_id: str | None = None, lang: str | None = None,
                     headers={"Content-Disposition": "attachment; filename=aegis_notifications.csv"})
 
 
-@app.get("/api/passengers/{pnr}")
+@app.get("/api/passengers/{pnr}", dependencies=[PNR_READ])
 def passenger_view(pnr: str):
     try:
         return passenger.view(twin, pnr)
@@ -433,19 +616,19 @@ def passenger_view(pnr: str):
         _404("PNR")
 
 
-@app.get("/api/passengers/{pnr}/options")
+@app.get("/api/passengers/{pnr}/options", dependencies=[PNR_READ])
 def passenger_options(pnr: str):
     if pnr.upper() not in twin.pnr_idx:
         _404("PNR")
     return passenger.options(twin, pnr)
 
 
-@app.post("/api/passengers/{pnr}/choice")
-def passenger_choice(pnr: str, body: dict = Body(...)):
+@app.post("/api/passengers/{pnr}/choice", dependencies=[PNR_WRITE])
+def passenger_choice(pnr: str, body: ChoiceBody):
     if pnr.upper() not in twin.pnr_idx:
         _404("PNR")
     try:
-        return passenger.choose(twin, pnr, body)
+        return passenger.choose(twin, pnr, body.model_dump())
     except ValueError as e:
         _refused(e)
 
@@ -455,27 +638,27 @@ def _refused(e: ValueError):
     raise HTTPException(409, {"code": getattr(e, "code", None), "message": str(e)})
 
 
-@app.post("/api/passengers/{pnr}/needs")
-def passenger_needs(pnr: str, body: dict = Body(...)):
+@app.post("/api/passengers/{pnr}/needs", dependencies=[PNR_WRITE])
+def passenger_needs(pnr: str, body: NeedBody):
     """body: {need: wheelchair|medical|pet_in_cabin|pet_in_hold, on: bool}. Self-declared; staff check it at the airport."""
     if pnr.upper() not in twin.pnr_idx:
         _404("PNR")
     try:
-        return passenger.declare_need(twin, pnr, str(body.get("need")), bool(body.get("on", True)))
+        return passenger.declare_need(twin, pnr, body.need, body.on)
     except ValueError as e:
         _refused(e)
 
 
 # ----------------------------------------------------------------------------- help desk (talk to a person)
 
-@app.get("/api/passengers/{pnr}/handoff")
+@app.get("/api/passengers/{pnr}/handoff", dependencies=[PNR_READ])
 def handoff_view(pnr: str):
     if pnr.upper() not in twin.pnr_idx:
         _404("PNR")
     return helpdesk.current(twin, pnr)
 
 
-@app.post("/api/passengers/{pnr}/handoff")
+@app.post("/api/passengers/{pnr}/handoff", dependencies=[PNR_WRITE])
 def handoff_start(pnr: str, body: dict = Body(...)):
     """body: {lang, chat: [{who: me|bot, text}]}. Hands the chat with the assistant over to a person."""
     if pnr.upper() not in twin.pnr_idx:
@@ -483,17 +666,17 @@ def handoff_start(pnr: str, body: dict = Body(...)):
     return helpdesk.start(twin, pnr, body.get("lang"), body.get("chat"))
 
 
-@app.post("/api/passengers/{pnr}/handoff/message")
-def handoff_message(pnr: str, body: dict = Body(...)):
+@app.post("/api/passengers/{pnr}/handoff/message", dependencies=[PNR_WRITE])
+def handoff_message(pnr: str, body: TextBody):
     if pnr.upper() not in twin.pnr_idx:
         _404("PNR")
     try:
-        return helpdesk.traveller_message(twin, pnr, body.get("text"))
+        return helpdesk.traveller_message(twin, pnr, body.text)
     except ValueError as e:
         _refused(e)
 
 
-@app.post("/api/passengers/{pnr}/handoff/close")
+@app.post("/api/passengers/{pnr}/handoff/close", dependencies=[PNR_WRITE])
 def handoff_leave(pnr: str):
     h = helpdesk.current(twin, pnr)
     if not h:
@@ -522,23 +705,25 @@ def handoff_act(hid: str, action: str, body: dict = Body(default={}), user: dict
     return helpdesk.queue(twin)
 
 
-@app.post("/api/assistant")
-def assistant(body: dict = Body(...)):
-    pnr = (body.get("pnr") or "").upper()
+@app.post("/api/assistant", dependencies=[AI])
+def assistant(body: AssistantBody):
+    pnr = body.pnr.upper()
     if pnr not in twin.pnr_idx:
         _404("PNR")
-    return passenger.assistant(twin, pnr, body.get("text", ""), body.get("lang"))
+    return passenger.assistant(twin, pnr, body.text, body.lang)
 
 
-@app.post("/api/transcribe")
+@app.post("/api/transcribe", dependencies=[AI])
 def transcribe(body: dict = Body(...)):
     """Voice input fallback: a short WAV recording from the traveller page → text (Gemini speech-to-text)."""
     import base64
 
     names = {"en": "English (India)", "hi": "Hindi", "ta": "Tamil", "te": "Telugu", "bn": "Bengali", "mr": "Marathi"}
-    raw = body.get("audio_base64") or ""
+    raw = str(body.get("audio_base64") or "")
     if not raw:
         raise HTTPException(400, "audio_base64 required")
+    if len(raw) > 8_200_000:  # check before decoding: base64 of the 6 MB cap below
+        raise HTTPException(413, "recording too long; keep it under 20 seconds")
     audio = base64.b64decode(raw.split(",")[-1])
     if len(audio) > 6_000_000:
         raise HTTPException(413, "recording too long; keep it under 20 seconds")
@@ -548,7 +733,7 @@ def transcribe(body: dict = Body(...)):
     return {"text": text, "source": src}
 
 
-@app.get("/api/sample-pnrs")
+@app.get("/api/sample-pnrs", dependencies=[PNR_READ])
 def sample_pnrs():
     """Affected PNRs for the demo (one per language/category where possible)."""
     out, seen = [], set()
@@ -569,7 +754,7 @@ def sample_pnrs():
 
 # ----------------------------------------------------------------------------- crowd / audit / kpis
 
-@app.get("/api/crowd")
+@app.get("/api/crowd", dependencies=[STAFF])
 def crowd_zones():
     return crowd.zones(twin)
 
@@ -578,6 +763,8 @@ def crowd_zones():
 def crowd_analyze(body: dict = Body(...), _user: dict = Depends(auth.require("controller"))):
     if not body.get("image_base64"):
         raise HTTPException(400, "image_base64 required")
+    if len(str(body["image_base64"])) > 14_000_000:  # ~10 MB image
+        raise HTTPException(413, "image too large; send a frame under 10 MB")
     data, src = crowd.analyze(body["image_base64"], body.get("mime", "image/jpeg"), body.get("zone", "camera"))
     data = crowd.record_camera(twin, body.get("zone", "camera"), data)
     bus.trace("Vision", f"{body.get('zone', 'camera')}: ~{data.get('people_count')} people, density {data.get('density')} — "
@@ -595,8 +782,8 @@ def crowd_reroute(body: dict = Body(...), _user: dict = Depends(auth.require("co
 
 
 @app.get("/api/audit")
-def audit(limit: int = 300):
-    return list(reversed(twin.audit))[:limit]
+def audit(limit: int = 300, _user: dict = Depends(auth.require("viewer"))):
+    return list(reversed(twin.audit))[:max(0, min(limit, 2000))]
 
 
 @app.get("/api/kpis")
@@ -604,7 +791,7 @@ def kpis():
     return twin.kpis()
 
 
-@app.get("/api/selfservice")
+@app.get("/api/selfservice", dependencies=[STAFF])
 def selfservice():
     return list(twin.selfservice_events)
 
@@ -613,7 +800,18 @@ def selfservice():
 
 @app.websocket("/ws")
 async def ws(websocket: WebSocket):
-    await bus.connect(websocket)
+    # the stream carries traveller names, PNRs and contacts: the first message must be a valid sign-in token
+    # (sent as a message, not in the URL, so it never lands in access logs)
+    await websocket.accept()
+    try:
+        token = await asyncio.wait_for(websocket.receive_text(), timeout=10)
+    except Exception:
+        await websocket.close(code=4401)
+        return
+    if not auth.current_user(f"Bearer {token}" if token else None):
+        await websocket.close(code=4401)
+        return
+    bus.connect(websocket)
     try:
         await websocket.send_json({"type": "hello", "ts": time.time(), "payload": {"sim_now": twin.sim_now()}})
         while True:

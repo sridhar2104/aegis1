@@ -1,5 +1,6 @@
 """Runtime configuration. Reads environment variables (and an optional backend/.env file)."""
 import os
+import re
 from pathlib import Path
 
 
@@ -12,7 +13,10 @@ def _load_dotenv() -> None:
         if not line or line.startswith("#") or "=" not in line:
             continue
         k, v = line.split("=", 1)
-        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+        v = v.strip()
+        if v[:1] not in ('"', "'"):
+            v = re.split(r"\s+#", v, maxsplit=1)[0]  # inline comment: "0.5   # note" -> "0.5"
+        os.environ.setdefault(k.strip(), v.strip('"').strip("'"))
 
 
 _load_dotenv()

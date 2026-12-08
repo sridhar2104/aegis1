@@ -20,7 +20,8 @@ AGENT = "Impact"
 
 
 def profile_of(event: dict) -> str:
-    """air_closure (storm, runway flood) | rail_block (corridor) | aircraft_grounded (AOG) | capacity_reduction."""
+    """air_closure (storm, runway flood) | air_capacity (fog, crosswind) | rail_block (corridor) |
+    aircraft_grounded (AOG) | capacity_reduction."""
     if event.get("profile"):
         return event["profile"]
     if event["kind"] == "weather":
@@ -28,12 +29,15 @@ def profile_of(event: dict) -> str:
     return "rail_block" if event.get("segment") else "capacity_reduction"
 
 
-def constraints_for(event: dict) -> engine.Constraints:
-    c = engine.Constraints()
+def constraints_for(event: dict, now: float | None = None) -> engine.Constraints:
+    """`now`: flights already departed by then are airborne (they hold or divert instead of waiting on the ground)."""
+    c = engine.Constraints(now=now)
     end = event["start"] + event["est_duration"]
     prof = profile_of(event)
     if prof == "air_closure":
         c.closures[event["station"]] = (event["start"], end)
+    elif prof == "air_capacity":
+        c.slow[event["station"]] = (event["start"], end)
     elif prof == "aircraft_grounded" and event.get("vehicle"):
         c.grounded[event["vehicle"]] = (event["start"], end)
     elif event.get("segment"):
@@ -107,7 +111,7 @@ def priority_fields(twin, issues: dict) -> dict:
 def analyse(twin, event: dict) -> dict:
     world = twin.world
     trips = world["trips"]
-    c = constraints_for(event)
+    c = constraints_for(event, twin.sim_now())
     est = engine.propagate(world, c)
     breaches = engine.crew_check(world, est, c)
     cls = engine.classify(world, est, c, locked=twin.locked_legs())
@@ -117,8 +121,8 @@ def analyse(twin, event: dict) -> dict:
     if prof == "aircraft_grounded":
         veh = event.get("vehicle")
         direct = [tid for tid in world["vehicles"].get(veh, {}).get("legs", []) if est[tid]["delay"] > 0]
-    elif prof == "air_closure":
-        st, (s, e) = event["station"], c.closures[event["station"]]
+    elif prof in ("air_closure", "air_capacity"):
+        st, (s, e) = event["station"], (c.closures if prof == "air_closure" else c.slow)[event["station"]]
         direct = [tid for tid, t in trips.items() if t["mode"] == "flight" and (
             (t["origin"] == st and s <= t["sched_dep"] < e) or (t["dest"] == st and s <= t["sched_arr"] < e))]
     else:
@@ -183,7 +187,7 @@ def analyse(twin, event: dict) -> dict:
                           "crew": [f"{m['role']}: {m['name']}" for m in cs["members"][:2]]})
 
     # reactive baseline (no reserve crew, no proactive re-accommodation) — used for "₹ saved"
-    cb = constraints_for(event)
+    cb = constraints_for(event, twin.sim_now())
     est_b, acts_b, _ = engine.resolve_crew(world, cb, {}, set())
     cls_b = engine.classify(world, est_b, cb, locked=twin.locked_legs())
     asg_b = engine.rebook(world, est_b, cb, cls_b["needs"], False, now=10_000)  # forces next-day: no proactive rebooking

@@ -26,7 +26,8 @@
   --color-warnfg: #ffd9da;
   --color-cautionfg: #f6d58a;
   --font-sans: var(--nf-atkinson), "Atkinson Hyperlegible", ui-sans-serif, system-ui, "Segoe UI", "Noto Sans",
-    "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Bengali", sans-serif;
+    "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Bengali",
+    "Nirmala UI", "Kohinoor Devanagari", "Tamil Sangam MN", "Telugu Sangam MN", "Bangla Sangam MN", sans-serif;
   --font-display: var(--nf-b612), "B612", ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--nf-b612), "B612", ui-monospace, monospace;
 }
@@ -169,3 +170,10 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; font-
 }
 
 input[type=range] { accent-color: var(--color-act); }
+
+/* touch screens: every control is at least 44 px tall (WCAG 2.5.5 target size) */
+@media (pointer: coarse) {
+  .btn, select.btn { min-height: 44px; }
+  .chip:is(button) { min-height: 36px; }
+  input[type=checkbox] { width: 20px; height: 20px; }
+}

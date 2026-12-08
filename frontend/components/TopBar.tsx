@@ -7,10 +7,44 @@ import { SCENARIO_ICON } from "./icons";
 import { UserMenu } from "./SignIn";
 import { useAuth } from "@/lib/auth";
 import { useAutoClear } from "@/lib/useAutoClear";
-import { Clapperboard, Keyboard, Pause, Play, RotateCcw } from "lucide-react";
+import { Bell, BellOff, Clapperboard, Keyboard, Pause, Play, RotateCcw } from "lucide-react";
+
+/* ------------------------------------------------------------------ header KPI strip: stays in view while scrolling */
+function KpiStrip({ live }: { live: any }) {
+  const k = live.kpis || {};
+  const open = (Object.values(live.disruptions || {}) as any[]).filter((d) => !["resolved", "rejected"].includes(d.status));
+  const pax = open.reduce((a, d) => a + (live.impacts?.[d.id]?.pax_affected || 0), 0);
+  const manual = (k.manual_baseline_min ?? 45) * 60;
+  const items: [string, string, string?][] = [
+    ["Open events", n(open.length), open.length ? "text-caution" : undefined],
+    ["Passengers affected", n(pax)],
+    ["Decision time", k.avg_decision_secs != null ? `${Math.round(k.avg_decision_secs)} s` : "—", k.avg_decision_secs != null ? "text-ok" : undefined],
+    ["By hand", `${Math.round(manual / 60)} min`],
+    ["Saved", inr(k.savings || 0), k.savings ? "text-ok" : undefined],
+    ["Travellers told", n(k.notified || 0)],
+    ["Self-service", n(k.self_service || 0)],
+  ];
+  return (
+    <dl className="hidden lg:flex items-center gap-x-5 border-t border-line/70 mx-auto max-w-[1680px] px-5 py-1.5 text-[12.5px]" aria-label="Key figures">
+      {items.map(([label, value, tone]) => (
+        <div key={label} className="flex items-baseline gap-1.5">
+          <dt className="text-dim">{label}</dt>
+          <dd className={`num text-[14px] ${tone || "text-fg"}`}>{value}</dd>
+        </div>
+      ))}
+      {k.avg_decision_secs != null && (
+        <div className="flex items-center gap-2 ml-auto" title="AEGIS decision time against the manual baseline">
+          <span className="text-dim">vs manual</span>
+          <span className="h-1.5 w-28 rounded bg-track overflow-hidden"><span className="block h-full bg-ok" style={{ width: `${Math.max(2, Math.min(100, (100 * k.avg_decision_secs) / manual))}%` }} /></span>
+          <span className="num text-okfg">{Math.round(manual / Math.max(1, k.avg_decision_secs))}× faster</span>
+        </div>
+      )}
+    </dl>
+  );
+}
 
 /* ------------------------------------------------------------------ header: identity + system state + clock */
-export function TopBar({ live, onError, onHelp }: { live: any; onError: (e: string) => void; onHelp: () => void }) {
+export function TopBar({ live, onError, onHelp, alerts }: { live: any; onError: (e: string) => void; onHelp: () => void; alerts?: { muted: boolean; toggleMute: () => void } }) {
   const llm = live.snap?.llm;
   const auth = useAuth();
   const canRun = auth.can("controller");
@@ -58,12 +92,20 @@ export function TopBar({ live, onError, onHelp }: { live: any; onError: (e: stri
               {[0, 0.25, 0.5, 1, 2, 4].map((r) => <option key={r} value={String(r)} className="bg-panel">{r}× speed</option>)}
             </select>
           </div>
+          {alerts && (
+            <button className="btn btn-ghost !px-2.5" onClick={alerts.toggleMute} aria-pressed={!alerts.muted}
+              aria-label={alerts.muted ? "Turn on alert sounds and browser notifications" : "Mute alert sounds"}
+              title={alerts.muted ? "Alerts are silent. Click for sound and desktop notifications" : "Alert sounds on"}>
+              {alerts.muted ? <BellOff size={16} aria-hidden="true" /> : <Bell size={16} aria-hidden="true" className="text-act" />}
+            </button>
+          )}
           <button className="btn btn-ghost !px-2.5" onClick={onHelp} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Keyboard size={16} aria-hidden="true" /></button>
           <ThemeToggle compact />
           {auth.can("supervisor") && <button className="btn btn-ghost" onClick={() => { if (window.confirm("Reset the day? This clears every event, plan and notification.")) run(() => post("/api/reset")); }} aria-label="Reset the day" title="Clear all events and start the day again (supervisor)"><RotateCcw size={15} aria-hidden="true" /> Reset</button>}
           <UserMenu />
         </div>
       </div>
+      <KpiStrip live={live} />
     </header>
   );
 }
@@ -71,11 +113,13 @@ export function TopBar({ live, onError, onHelp }: { live: any; onError: (e: stri
 /* ------------------------------------------------------------------ simulate an event (the feed perturbations) */
 const EVENTS = [
   { key: "storm", name: "Thunderstorm", where: "Delhi airport", path: "/api/scenarios/thunderstorm_del/inject" },
+  { key: "fog", name: "Dense fog", where: "Delhi airport", path: "/api/scenarios/low_visibility_del/inject" },
   { key: "signal", name: "Signal failure", where: "Delhi to Agra rail", path: "/api/scenarios/signal_failure_agc/inject" },
   { key: "flood", name: "Runway flooding", where: "Delhi airport", path: "/api/scenarios/runway_flood_del/inject" },
   { key: "engine", name: "Engine fault", where: "One Delhi A320", path: "/api/scenarios/engine_fault_del/inject" },
   { key: "flights", name: "Departures late", where: "Flight status feed", path: "/api/scenarios/departures_late_del/inject" },
   { key: "trains", name: "Trains late", where: "Train status feed", path: "/api/scenarios/trains_late_ndls_cnb/inject" },
+  { key: "drift", name: "Slow sensor drift", where: "Delhi to Jaipur rail", path: "/api/scenarios/slow_drift_jp/inject" },
 ];
 const UPDATES = [
   { key: "early", name: "Storm clears early", path: "/api/updates/storm_clears_early", needs: "weather" },
